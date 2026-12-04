@@ -1,9 +1,14 @@
 #include <Logger/Logger.h>
 
+#include <spdlog/details/log_msg_buffer.h>
+#include <spdlog/sinks/rotating_file_sink.h>
+#include <spdlog/sinks/wincolor_sink.h>
+
 #include <Tools.h>
 #include <json.hpp>
 
 #include <condition_variable>
+#include <ctime>
 #include <deque>
 #include <memory>
 #include <mutex>
@@ -28,73 +33,64 @@ spdlog::level::level_enum GetLogFlushLevel()
 
 namespace
 {
-	// Console sink that hands each line to a background thread instead of writing it on the caller's thread.
-	//
-	// Writing to the Windows console costs ~100 us per line and, depending on what else uses the console,
-	// single lines can take tens of milliseconds. Every plugin logger writes through this sink on the thread
-	// that logs, usually the game thread. Here log() only copies the formatted line into a queue; a worker
-	// thread writes it with the usual colours. Plugins hold the sink through the spdlog 0.16 `sink` interface
-	// they already compile against, so nothing changes for them and no plugin needs rebuilding.
-	//
-	// The log file sink stays synchronous, so the file still has every line in order, including the last ones
-	// before a crash. Console lines still queued when the process ends are not written.
+	// Queue owning records so formatting and console writes both happen off the calling thread.
+	// The file sink stays synchronous, including when the console queue is full.
 	class AsyncConsoleSink final : public spdlog::sinks::sink
 	{
 	public:
 		AsyncConsoleSink() : state_(std::make_shared<State>())
 		{
-			// Detached on purpose: the worker never has to be joined, so nothing waits for it at shutdown
-			// or while the loader lock is held. It keeps the shared state alive on its own.
+			// The worker lives for the game process and never waits on the loader lock at shutdown.
 			std::thread(&AsyncConsoleSink::Run, state_).detach();
 		}
 
-		void log(const spdlog::details::log_msg& msg) override
+		void log(const spdlog::details::log_msg& message) override
 		{
 			{
-				std::lock_guard<std::mutex> lock(state_->mutex);
+				std::lock_guard lock(state_->mutex);
 				if (state_->queue.size() >= kMaxQueuedLines)
 				{
 					++state_->dropped;
 					return;
 				}
-				state_->queue.emplace_back(msg.level, std::string(msg.formatted.data(), msg.formatted.size()));
+				state_->queue.emplace_back(message);
 			}
 			state_->wake.notify_one();
 		}
 
-		// The console has nothing to flush; the worker writes each line as soon as it can.
 		void flush() override {}
 
+		void set_pattern(const std::string& pattern) override
+		{
+			state_->console.set_pattern(pattern);
+		}
+
+		void set_formatter(std::unique_ptr<spdlog::formatter> formatter) override
+		{
+			state_->console.set_formatter(std::move(formatter));
+		}
+
 	private:
-		// Beyond this the console has fallen far behind; further lines are dropped (and counted) rather than
-		// letting the queue grow without limit. The log file is not affected.
 		static constexpr size_t kMaxQueuedLines = 50000;
+		using Queue = std::deque<spdlog::details::log_msg_buffer>;
 
 		struct State
 		{
+			spdlog::sinks::wincolor_stdout_sink_mt console;
 			std::mutex mutex;
 			std::condition_variable wake;
-			std::deque<std::pair<spdlog::level::level_enum, std::string>> queue;
+			Queue queue;
 			size_t dropped = 0;
 		};
 
-		static void Write(spdlog::sinks::wincolor_stdout_sink_st& console, spdlog::level::level_enum level, const std::string& text)
-		{
-			spdlog::details::log_msg msg;
-			msg.level = level;
-			msg.formatted << text;
-			console.log(msg);
-		}
-
 		static void Run(std::shared_ptr<State> state)
 		{
-			spdlog::sinks::wincolor_stdout_sink_st console;
-			std::deque<std::pair<spdlog::level::level_enum, std::string>> batch;
+			Queue batch;
 			for (;;)
 			{
 				size_t dropped = 0;
 				{
-					std::unique_lock<std::mutex> lock(state->mutex);
+					std::unique_lock lock(state->mutex);
 					state->wake.wait(lock, [&state] { return !state->queue.empty() || state->dropped != 0; });
 					batch.swap(state->queue);
 					std::swap(dropped, state->dropped);
@@ -102,11 +98,13 @@ namespace
 
 				try
 				{
-					for (const auto& [level, text] : batch)
-						Write(console, level, text);
+					for (const auto& message : batch)
+						state->console.log(message);
 					if (dropped != 0)
-						Write(console, spdlog::level::warn, "[AseApi][warning] " + std::to_string(dropped)
-							+ " console log lines were dropped because the console could not keep up; the log file has them all\n");
+					{
+						const auto warning = fmt::format("{} console log lines were dropped; the log file has them all", dropped);
+						state->console.log(spdlog::details::log_msg("AseApi", spdlog::level::warn, warning));
+					}
 				}
 				catch (...)
 				{
@@ -137,18 +135,24 @@ namespace
 	}
 } // namespace
 
-std::vector<spdlog::sink_ptr>& GetLogSinks()
+std::vector<spdlog::sink_ptr>& GetLogSinksV2()
 {
-	static std::vector<spdlog::sink_ptr> sinks{
-		MakeConsoleSink(),
-		std::make_shared<spdlog::sinks::rotating_file_sink_mt>(
-			!GetLogName().empty()
-				? GetLogName()
-				: spdlog::sinks::default_daily_file_name_calculator::
-				calc_filename(
-					API::Tools::GetCurrentDir() + "/logs/ArkApi_" + std::to_string(GetCurrentProcessId()) + ".log"),
-			1024 * 1024, 5)
-	};
+	static auto sinks = []
+	{
+		auto console = MakeConsoleSink();
+		console->set_pattern("%^%D %R [%n][%l] %v%$");
 
+		std::string file_path = GetLogName();
+		if (file_path.empty())
+		{
+			const auto now = spdlog::details::os::localtime();
+			file_path = API::Tools::GetCurrentDir() + fmt::format(
+				"/logs/ArkApi_{}_{:04}-{:02}-{:02}_{:02}-{:02}.log",
+				GetCurrentProcessId(), now.tm_year + 1900, now.tm_mon + 1, now.tm_mday, now.tm_hour, now.tm_min);
+		}
+		auto file = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(file_path, 1024 * 1024, 5);
+		file->set_pattern("%D %R [%n][%l] %v");
+		return std::vector<spdlog::sink_ptr>{ std::move(console), std::move(file) };
+	}();
 	return sinks;
 }

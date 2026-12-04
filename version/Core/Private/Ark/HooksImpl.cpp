@@ -178,7 +178,7 @@ namespace ArkApi
 
 		if (GetLogFlushLevel() > spdlog::level::info)
 		{
-			for (const auto& sink : GetLogSinks())
+			for (const auto& sink : GetLogSinksV2())
 			{
 				sink->flush();
 			}

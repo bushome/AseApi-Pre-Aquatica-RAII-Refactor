@@ -59,7 +59,7 @@ ArkApi::IHooks& APIENTRY ArkApi::GetHooks()
     return hooks;
 }
 
-std::vector<spdlog::sink_ptr>& APIENTRY GetLogSinks()
+std::vector<spdlog::sink_ptr>& APIENTRY GetLogSinksV2()
 {
     static std::vector<spdlog::sink_ptr> sinks;
     return sinks;

@@ -1,8 +1,8 @@
-# AseApi for Pre-Aquatica
+# AseApi Pre-Aquatica fmt/spdlog test
 
-This maintenance fork of [ArkServerApi/AseApi](https://github.com/ArkServerApi/AseApi) targets the Windows x64 ARK: Survival Evolved dedicated server on Steam's `preaquatica` branch, build `13834083`. Use the matching `ShooterGameServer.exe` and `ShooterGameServer.pdb`. The PDB used to verify the SDK declarations has GUID `FA575DE9-C456-42EC-B8E2-CFADB91AC9C9`, age `1`.
+This test branch builds on the [Pre-Aquatica maintenance fork](https://github.com/bushome/AseApi). It targets the Windows x64 ARK: Survival Evolved dedicated server on Steam's `preaquatica` branch, build `13834083`. Use the matching `ShooterGameServer.exe` and `ShooterGameServer.pdb`. The PDB used to verify the SDK declarations has GUID `FA575DE9-C456-42EC-B8E2-CFADB91AC9C9`, age `1`.
 
-Aquatica server builds are maintained in [AseApi-Aquatica](https://github.com/bushome/AseApi-Aquatica).
+The equivalent test for Aquatica is in [AseApiAquaticaFMTSPLOG](https://github.com/bushome/AseApiAquaticaFMTSPLOG).
 
 ## What's included
 
@@ -10,7 +10,7 @@ Aquatica server builds are maintained in [AseApi-Aquatica](https://github.com/bu
 - Cached symbol lookups and fixes for plugin unload, hooks, timers, and HTTP request callbacks.
 - Background console logging, extra crash diagnostics, and pinned vcpkg dependencies.
 
-The API reports version `3.56` and retains the legacy `GetLogSinks` interface used by existing plugins.
+The API reports version `3.56` and uses fmt `12.2.1` and spdlog `1.17.0`. The logging ABI uses `GetLogSinksV2`. Rebuild plugins against this SDK and its matching `ArkApi.lib`, with `/utf-8` enabled in MSVC. See the [logging dependency notes](version/Core/Public/Logger/README.md).
 
 ## Build
 
@@ -18,7 +18,7 @@ Open [`version.sln`](version.sln) in Visual Studio 2026 with MSVC `v145` and vcp
 
 The solution writes `version.dll`, `version.pdb`, and `ArkApi.lib` to `x64/Ark/`. It also copies `ArkApi.lib` to `out_lib/` for plugin builds. Build the API before compiling plugins against these headers so the import library matches the SDK.
 
-## Install on a Pre-Aquatica server
+## Install on a Pre-Aquatica test server
 
 1. Stop the dedicated server.
 2. Place the built `version.dll` in `ShooterGame/Binaries/Win64/` alongside the matching server executable and PDB. The API also loads `msdia140.dll` from this folder. Visual Studio provides it under `DIA SDK/bin/amd64/`.
@@ -29,6 +29,6 @@ Crash diagnostics append exception details, active plugin callbacks, and registe
 
 ## Verification
 
-The x64 candidate retained all 91 imports from the official `ArkApi.lib`. The Pre-Aquatica PDB resolved all 14 core hook targets, and the checked layouts and crash diagnostics tests passed. Pre-Aquatica server startup and in-game plugin testing are pending.
+An x64 scratch build linked successfully. The matching Pre-Aquatica PDB resolved all 14 core hook targets. Export comparison found one change from the maintenance build, with the switch to `GetLogSinksV2`. The standalone crash diagnostics tests passed. Pre-Aquatica server startup and in-game plugin testing with the new SDK are pending.
 
 Run the standalone crash diagnostics tests from x64 Developer PowerShell with `./tests/Run-CrashDiagnostics.ps1`.
