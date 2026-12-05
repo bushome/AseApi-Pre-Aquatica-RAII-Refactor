@@ -554,7 +554,7 @@ enum class EClassFlags
 	CLASS_ShouldNeverBeLoaded = 0x10400080,
 	CLASS_ScriptInherit = 0x42a33e2e,
 	CLASS_SaveInCompiledInClasses = 0x57bb7eef,
-	CLASS_AllFlags = 0xff,
+	CLASS_AllFlags = -1, // Pre-Aquatica PDB stores the full 32-bit mask.
 };
 
 namespace ELogVerbosity
@@ -4337,7 +4337,7 @@ enum class EFunctionFlags
 	FUNC_FuncOverrideMatch = 0xe2201,
 	FUNC_NetFuncFlags = 0x12040c0,
 	FUNC_AccessSpecifiers = 0xe0000,
-	FUNC_AllFlags = 0xff,
+	FUNC_AllFlags = -1, // Pre-Aquatica PDB stores the full 32-bit mask.
 };
 
 namespace EAttenuationShape
@@ -9049,14 +9049,16 @@ namespace EListSessionDLCType
 		SearchingArkPrime = 0x1,
 		SearchingCenter = 0x2,
 		SearchingRagnarok = 0x3,
-		SearchingCrystalIsles = 0x4,
-		SearchingValguero = 0x5,
-		SearchingScorchedEarth = 0x6,
-		SearchingAberration = 0x7,
-		SearchingExtinction = 0x8,
-		SearchingGenesis = 0x9,
-		SearchingGen2 = 0xa,
-		SearchingPGARK = 0xb,
+		SearchingLostIsland = 0x4,
+		SearchingFjordur = 0x5,
+		SearchingCrystalIsles = 0x6,
+		SearchingValguero = 0x7,
+		SearchingScorchedEarth = 0x8,
+		SearchingAberration = 0x9,
+		SearchingExtinction = 0xa,
+		SearchingGenesis = 0xb,
+		SearchingGen2 = 0xc,
+		SearchingPGARK = 0xd,
 	};
 }
 

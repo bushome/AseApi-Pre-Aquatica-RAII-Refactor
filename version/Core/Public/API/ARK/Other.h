@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstddef>
+#include <type_traits>
+
 struct FAvailableMission
 {
 	TSubclassOf<AMissionType>& MissionClassField() { return *GetNativePointerField<TSubclassOf<AMissionType>*>(this, "FAvailableMission.MissionClass"); }
@@ -9,11 +12,21 @@ struct FAvailableMission
 
 	static UScriptStruct* StaticStruct() { return NativeCall<UScriptStruct*>(nullptr, "FAvailableMission.StaticStruct"); }
 	void FScriptStruct_ShooterGame_StaticRegisterNativesFAvailableMission() { NativeCall<void>(this, "FAvailableMission.FScriptStruct_ShooterGame_StaticRegisterNativesFAvailableMission"); }
-};
 
-struct FDamageEvent
+private:
+	TSubclassOf<AMissionType> mission_class_{};
+	FVector dispatcher_location_{ForceInit};
+};
+static_assert(sizeof(FAvailableMission) == 24 && alignof(FAvailableMission) == 8);
+
+// Engine-owned polymorphic view. The three native virtual slots belong to the game.
+struct alignas(8) FDamageEvent
 {
-	//FDamageEventVtbl* vfptrField() { return *GetNativePointerField<FDamageEventVtbl**>(this, "FDamageEvent.vfptr"); }
+	FDamageEvent() = delete;
+	FDamageEvent(const FDamageEvent&) = delete;
+	FDamageEvent& operator=(const FDamageEvent&) = delete;
+	~FDamageEvent() = delete;
+
 	float& ImpulseField() { return *GetNativePointerField<float*>(this, "FDamageEvent.Impulse"); }
 	float& OriginalDamageField() { return *GetNativePointerField<float*>(this, "FDamageEvent.OriginalDamage"); }
 	int& InstanceBodyIndexField() { return *GetNativePointerField<int*>(this, "FDamageEvent.InstanceBodyIndex"); }
@@ -23,7 +36,12 @@ struct FDamageEvent
 
 	void GetBestHitInfo(AActor* HitActor, AActor* HitInstigator, FHitResult* OutHitInfo, FVector* OutImpulseDir) { NativeCall<void, AActor*, AActor*, FHitResult*, FVector*>(this, "FDamageEvent.GetBestHitInfo", HitActor, HitInstigator, OutHitInfo, OutImpulseDir); }
 	static UScriptStruct* StaticStruct() { return NativeCall<UScriptStruct*>(nullptr, "FDamageEvent.StaticStruct"); }
+
+private:
+	std::byte native_storage_[32];
 };
+// Pre-Aquatica 13834083 PDB: vptr at byte 0, DamageTypeClass at byte 24.
+static_assert(sizeof(FDamageEvent) == 32 && alignof(FDamageEvent) == 8);
 
 struct UPhysicalMaterial
 {
@@ -62,7 +80,28 @@ struct FHitResult
 	AActor* GetActor() { return NativeCall<AActor*>(this, "FHitResult.GetActor"); }
 	UPrimitiveComponent* GetComponent() { return NativeCall<UPrimitiveComponent*>(this, "FHitResult.GetComponent"); }
 	static UScriptStruct* StaticStruct() { return NativeCall<UScriptStruct*>(nullptr, "FHitResult.StaticStruct"); }
+
+private:
+	uint32 hit_flags_{};
+	float time_{1.0f};
+	FVector_NetQuantize location_{ForceInit};
+	FVector_NetQuantizeNormal normal_{ForceInit};
+	FVector_NetQuantize impact_point_{ForceInit};
+	FVector_NetQuantizeNormal impact_normal_{ForceInit};
+	FVector_NetQuantize trace_start_{ForceInit};
+	FVector_NetQuantize trace_end_{ForceInit};
+	float penetration_depth_{};
+	int item_{INDEX_NONE};
+	TWeakObjectPtr<UPhysicalMaterial> phys_material_{INDEX_NONE, 0};
+	TWeakObjectPtr<AActor> actor_{INDEX_NONE, 0};
+	TWeakObjectPtr<UPrimitiveComponent> component_{INDEX_NONE, 0};
+	FBodyInstance* body_instance_{};
+	FName bone_name_{};
+	int face_index_{INDEX_NONE};
 };
+// Pre-Aquatica 13834083 PDB: flags at byte 0, weak references at bytes 88–104, FaceIndex at byte 128.
+static_assert(sizeof(FHitResult) == 136 && alignof(FHitResult) == 8);
+static_assert(std::is_trivially_copyable_v<FHitResult>);
 
 struct FOverlapInfo
 {
@@ -70,8 +109,13 @@ struct FOverlapInfo
 	FHitResult& OverlapInfoField() { return *GetNativePointerField<FHitResult*>(this, "FOverlapInfo.OverlapInfo"); }
 	void* CachedCompPtrField() { return *GetNativePointerField<void**>(this, "FOverlapInfo.CachedCompPtr"); }
 
-	// Functions
+private:
+	bool from_sweep_{};
+	FHitResult overlap_info_;
+	void* cached_comp_ptr_{};
 };
+// Pre-Aquatica 13834083 PDB: the embedded hit result is at byte 8.
+static_assert(sizeof(FOverlapInfo) == 152 && alignof(FOverlapInfo) == 8);
 
 struct FInternetAddr
 {
@@ -484,7 +528,26 @@ struct UVictoryCore
 	static UClass* BPLoadClass(const FString& PathName) { return NativeCall<UClass*, const FString&>(nullptr, "UVictoryCore.BPLoadClass", PathName); } /* Manual Definition */
 	static UObject* BPLoadObject(FString* PathName) { return NativeCall<UObject*, FString*>(nullptr, "UVictoryCore.BPLoadObject", PathName); }
 	static bool VTraceAgainstActorExpensive(UWorld* theWorld, FVector* Start, FVector* End, FHitResult* HitOut, AActor* ActorToTraceAgainst, ECollisionChannel Channel, int CollisionGroups, float SphereRadius, bool bReturnPhysMaterial, bool bTraceComplex, FVector* BoxExtent, FName TraceTag, bool bSort) { return NativeCall<bool, UWorld*, FVector*, FVector*, FHitResult*, AActor*, ECollisionChannel, int, float, bool, bool, FVector*, FName, bool>(nullptr, "UVictoryCore.VTraceAgainstActorExpensive", theWorld, Start, End, HitOut, ActorToTraceAgainst, Channel, CollisionGroups, SphereRadius, bReturnPhysMaterial, bTraceComplex, BoxExtent, TraceTag, bSort); }
-	static FString* GetClassString(FString* result, UObject* ForObject) { return NativeCall<FString*, FString*, UObject*>(nullptr, "UVictoryCore.GetClassString", result, ForObject); }
+	// Pre-Aquatica 13834083 PDB: UClass* with a hidden Win64 FString result.
+	static FString* GetClassString(FString* result, UClass* ForClass)
+	{
+		if (!ForClass)
+			return new (result) FString();
+
+		static NativeFunction function{ "UVictoryCore.GetClassString" };
+		return NativeCall<FString*, FString*, UClass*>(nullptr, function, result, ForClass);
+	}
+
+	template <typename T, std::enable_if_t<std::is_base_of_v<UObject, T> && !std::is_base_of_v<UClass, T>, int> = 0>
+	[[deprecated("use GetClassString(result, UClass*)")]] static FString* GetClassString(FString* result, T* ForObject)
+	{
+		ReportDeprecatedApiUse("UVictoryCore.GetClassString(result, UObject*)");
+		const auto object = static_cast<UObject*>(ForObject);
+		if (object && object->IsA(UClass::StaticClass()))
+			return GetClassString(result, static_cast<UClass*>(object));
+
+		return new (result) FString();
+	}
 	static FString* GetClassPathName(FString* result, UObject* ForObject) { return NativeCall<FString*, FString*, UObject*>(nullptr, "UVictoryCore.GetClassPathName", result, ForObject); }
 	static FString* GetNewlineCharacter(FString* result) { return NativeCall<FString*, FString*>(nullptr, "UVictoryCore.GetNewlineCharacter", result); }
 	static FString* IntToStringAscii(FString* result, int CharValue) { return NativeCall<FString*, FString*, int>(nullptr, "UVictoryCore.IntToStringAscii", result, CharValue); }
@@ -557,6 +620,8 @@ struct UDamageType
 	static void StaticRegisterNativesUDamageType() { NativeCall<void>(nullptr, "UDamageType.StaticRegisterNativesUDamageType"); }
 };
 
+struct UPrimalAIState;
+
 struct FDinoAttackInfo
 {
 	FName& AttackNameField() { return *GetNativePointerField<FName*>(this, "FDinoAttackInfo.AttackName"); }
@@ -598,10 +663,53 @@ struct FDinoAttackInfo
 
 	FDinoAttackInfo* operator=(FDinoAttackInfo* __that) { return NativeCall<FDinoAttackInfo*, FDinoAttackInfo*>(this, "FDinoAttackInfo.operator=", __that); }
 	static UScriptStruct* StaticStruct() { return NativeCall<UScriptStruct*>(nullptr, "FDinoAttackInfo.StaticStruct"); }
+
+private:
+	FName attack_name_{};
+	float attack_weight_{};
+	float attack_range_{};
+	float min_attack_range_{};
+	float activate_attack_range_{};
+	float attack_interval_{};
+	std::byte attack_flags_[7]{};
+	TArray<int> child_state_indexes_;
+	float attack_with_jump_chance_{};
+	double last_attack_time_{};
+	double rider_last_attack_time_{};
+	float attack_selection_expiration_time_{};
+	double attack_selection_time_{};
+	float attack_rotation_range_degrees_{};
+	float attack_rotation_ground_speed_multiplier_{};
+	FRotator attack_rotation_rate_{ForceInit};
+	TArray<FName> melee_swing_sockets_;
+	FName ranged_socket_{};
+	int melee_damage_amount_{};
+	float melee_damage_impulse_{};
+	float melee_swing_radius_{};
+	TSubclassOf<UDamageType> melee_damage_type_{};
+	float attack_offset_{};
+	float stamina_cost_{};
+	float rider_attack_interval_{};
+	float dot_product_check_min_{};
+	float dot_product_check_max_{};
+	TArray<UAnimMontage*> attack_animations_;
+	TArray<float> attack_animation_weights_;
+	TArray<float> attack_animations_time_from_end_to_consider_finished_;
+	TSubclassOf<AShooterProjectile> projectile_class_{};
+	TSubclassOf<UPrimalAIState> attack_state_type_class_{};
+	float attack_running_speed_modifier_{};
+	float swimming_attack_running_speed_modifier_{};
+	float set_attack_target_time_{};
+	UPrimalAIState* attack_state_type_{};
+	TArray<FVector> last_socket_positions_;
+	double last_projectile_spawn_time_{};
 };
+// Pre-Aquatica 13834083 PDB: flag bytes 28–34, first owned array at byte 40.
+static_assert(sizeof(FDinoAttackInfo) == 304 && alignof(FDinoAttackInfo) == 8);
 
 struct FHordeCrateNPCGroup {};
 struct FHordeCrateWave {};
+// Engine-owned view. The Pre-Aquatica PDB reports a 176-byte native object.
 struct __declspec(align(8)) FHordeCrateDifficultyLevel
 {
 	int& DifficultyLevelField() { return *GetNativePointerField<int*>(this, "FHordeCrateDifficultyLevel.DifficultyLevel"); }
@@ -610,37 +718,58 @@ struct __declspec(align(8)) FHordeCrateDifficultyLevel
 
 struct FActiveEventUndeprecatedStructures
 {
-	//FName ActiveEvent;
-	FName& ActiveEventField() { return *GetNativePointerField<FName*>(this, "FActiveEventUndeprecatedStructures.ActiveEvent"); }
-	//TArray<TSubclassOf<APrimalStructure>,FDefaultAllocator> UndeprecatedStructuresDuringEvent;
-	TArray<TSubclassOf<APrimalStructure>>& UndeprecatedStructuresDuringEventField() { return *GetNativePointerField<TArray<TSubclassOf<APrimalStructure>>*>(this, "FActiveEventUndeprecatedStructures.UndeprecatedStructuresDuringEvent"); };
+	FName& ActiveEventField() { return active_event_; }
+	TArray<TSubclassOf<APrimalStructure>>& UndeprecatedStructuresDuringEventField() { return classes_; }
+
+private:
+	FName active_event_{};
+	TArray<TSubclassOf<APrimalStructure>> classes_;
 };
+static_assert(sizeof(FActiveEventUndeprecatedStructures) == 24 && alignof(FActiveEventUndeprecatedStructures) == 8);
 
 struct FActiveEventUndeprecatedItems
 {
-	//FName ActiveEvent;
-	FName& ActiveEventField() { return *GetNativePointerField<FName*>(this, "FActiveEventUndeprecatedItems.ActiveEvent"); }
-	//TArray<TSubclassOf<UPrimalItem>,FDefaultAllocator> UndeprecatedItemsDuringEvent;
-	TArray<TSubclassOf<UPrimalItem>>& UndeprecatedItemsDuringEventField() { return *GetNativePointerField<TArray<TSubclassOf<UPrimalItem>>*>(this, "FActiveEventUndeprecatedItems.UndeprecatedItemsDuringEvent"); };
+	FName& ActiveEventField() { return active_event_; }
+	TArray<TSubclassOf<UPrimalItem>>& UndeprecatedItemsDuringEventField() { return classes_; }
+
+private:
+	FName active_event_{};
+	TArray<TSubclassOf<UPrimalItem>> classes_;
 };
+static_assert(sizeof(FActiveEventUndeprecatedItems) == 24 && alignof(FActiveEventUndeprecatedItems) == 8);
 
 struct FActiveEventUndeprecatedDinos
 {
-	//FName ActiveEvent;
-	FName& ActiveEventField() { return *GetNativePointerField<FName*>(this, "FActiveEventUndeprecatedDinos.ActiveEvent"); }
-	//TArray<TSubclassOf<APrimalDinoCharacter>,FDefaultAllocator> UndeprecatedDinosDuringEvent;
-	TArray<TSubclassOf<APrimalDinoCharacter>>& UndeprecatedDinosDuringEventField() { return *GetNativePointerField<TArray<TSubclassOf<APrimalDinoCharacter>>*>(this, "FActiveEventUndeprecatedDinos.UndeprecatedDinosDuringEvent"); };
+	FName& ActiveEventField() { return active_event_; }
+	TArray<TSubclassOf<APrimalDinoCharacter>>& UndeprecatedDinosDuringEventField() { return classes_; }
+
+private:
+	FName active_event_{};
+	TArray<TSubclassOf<APrimalDinoCharacter>> classes_;
 };
+static_assert(sizeof(FActiveEventUndeprecatedDinos) == 24 && alignof(FActiveEventUndeprecatedDinos) == 8);
 
 struct FActiveEventGlobalStatusAdjustments
 {
-	//FName ActiveEvent;
-	FName& ActiveEventField() { return *GetNativePointerField<FName*>( this, "FActiveEventGlobalStatusAdjustments.ActiveEvent"); }
-	//float GlobalStatusAdjustmentRateMultipliersPositive[12];
-	FieldArray<float, 12> GlobalStatusAdjustmentRateMultipliersPositiveField() { return { this, "FActiveEventGlobalStatusAdjustments.GlobalStatusAdjustmentRateMultipliersPositive" }; };
-	//float GlobalStatusAdjustmentRateMultipliersNegative[12];
-	FieldArray<float, 12> GlobalStatusAdjustmentRateMultipliersNegativeField() { return { this, "FActiveEventGlobalStatusAdjustments.GlobalStatusAdjustmentRateMultipliersNegative" }; };
+	FName& ActiveEventField() { return active_event_; }
+	FieldArray<float, 12> GlobalStatusAdjustmentRateMultipliersPositiveField() { return { this, "FActiveEventGlobalStatusAdjustments.GlobalStatusAdjustmentRateMultipliersPositive" }; }
+	FieldArray<float, 12> GlobalStatusAdjustmentRateMultipliersNegativeField() { return { this, "FActiveEventGlobalStatusAdjustments.GlobalStatusAdjustmentRateMultipliersNegative" }; }
+
+private:
+	FName active_event_{};
+	float positive_[12]{};
+	float negative_[12]{};
 };
+static_assert(sizeof(FActiveEventGlobalStatusAdjustments) == 104 && alignof(FActiveEventGlobalStatusAdjustments) == 4);
+
+// Pre-Aquatica 13834083 PDB: two owned arrays followed by the active event name.
+struct FActiveEventSupplyCrateWeight
+{
+	TArray<TSubclassOf<UObject>> ReplacementCrateClasses;
+	TArray<float> Weights;
+	FName ActiveEvent{};
+};
+static_assert(sizeof(FActiveEventSupplyCrateWeight) == 40 && alignof(FActiveEventSupplyCrateWeight) == 8);
 
 struct UPrimalWorldSettingsEventOverrides : UObject
 {

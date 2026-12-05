@@ -12,6 +12,7 @@
 #include <API/Fields.h>
 
 #include "../Offsets.h"
+#include "ExecutablePdbIdentity.h"
 
 namespace API
 {
@@ -23,17 +24,17 @@ namespace API
 
 		// use_cache: load/save <pdb>.cache when the pdb matches
 		void Read(const std::wstring& path, NameTable<intptr_t>* offsets_dump, NameTable<BitField>* bitfields_dump,
-		          bool use_cache = false);
+		          bool use_cache = false, const ExecutablePdbIdentity* expected = nullptr);
 		void Read(const std::wstring& path, std::unordered_map<std::string, intptr_t>* offsets_dump,
 		          std::unordered_map<std::string, BitField>* bitfields_dump);
 
 	private:
-		static void LoadDataFromPdb(const std::wstring& /*path*/, IDiaDataSource** /*dia_source*/, IDiaSession**
-		                            /*session*/, IDiaSymbol** /*symbol*/);
+		static void LoadDataFromPdb(const std::wstring& path, IDiaDataSource** source, IDiaSession** session,
+		                            IDiaSymbol** symbol, const ExecutablePdbIdentity* expected);
 
 		void DumpStructs(IDiaSymbol* /*g_symbol*/);
 		void DumpFunctions(IDiaSymbol* /*g_symbol*/);
-		void DumpOverloads();
+		void DumpOverloads(IDiaSession* session);
 		void DumpGlobalVariables(IDiaSymbol* /*g_symbol*/);
 		void DumpType(IDiaSymbol* /*symbol*/, const std::string& /*structure*/, int /*indent*/) const;
 		void DumpData(IDiaSymbol* /*symbol*/, const std::string& /*structure*/) const;
@@ -46,14 +47,11 @@ namespace API
 		static bool GetPdbIdentity(IDiaSymbol* /*g_symbol*/, const std::wstring& /*path*/, std::string* /*identity*/);
 		bool LoadCache(const std::wstring& /*path*/, const std::string& /*identity*/);
 		void SaveCache(const std::wstring& /*path*/, const std::string& /*identity*/) const;
-		static void Cleanup(IDiaSymbol* /*symbol*/, IDiaSession* /*session*/, IDiaDataSource* /*source*/);
 
 		NameTable<intptr_t>* offsets_dump_{nullptr};
 		NameTable<BitField>* bitfields_dump_{nullptr};
 
 		std::unordered_set<uint32_t> visited_;
-
-		IDiaSession* session_{nullptr};
 
 		// first address per function key, and all addresses of overloaded names
 		std::unordered_map<size_t, std::pair<DWORD, DWORD>> functions_;

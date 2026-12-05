@@ -28,6 +28,8 @@
     <ClInclude Include="Core\Private\IBaseApi.h" />
     <ClInclude Include="Core\Private\Offsets.h" />
     <ClInclude Include="Core\Private\PDBReader\PDBReader.h" />
+    <ClInclude Include="Core\Private\PDBReader\ExecutablePdbIdentity.h" />
+    <ClInclude Include="Core\Private\VirtualAllocation.h" />
     <ClInclude Include="Core\Private\PluginManager\PluginManager.h" />
     <ClInclude Include="Core\Public\API\ARK\Actor.h" />
     <ClInclude Include="Core\Public\API\ARK\Ark.h" />
@@ -48,6 +50,7 @@
     <ClInclude Include="Core\Public\API\Atlas\PrimalStructure.h" />
     <ClInclude Include="Core\Public\API\Atlas\Tribe.h" />
     <ClInclude Include="Core\Public\API\Base.h" />
+    <ClInclude Include="Core\Public\API\BuildIdentity.h" />
     <ClInclude Include="Core\Public\API\Enums.h" />
     <ClInclude Include="Core\Public\API\Fields.h" />
     <ClInclude Include="Core\Public\API\UE\BasicTypes.h" />
@@ -199,7 +202,7 @@
     <VcpkgEnableManifest>true</VcpkgEnableManifest>
     <VcpkgUseStatic>true</VcpkgUseStatic>
     <VcpkgUseMD>true</VcpkgUseMD>
-    <VcpkgTriplet>x64-windows</VcpkgTriplet>
+    <VcpkgTriplet>x64-windows-static-md</VcpkgTriplet>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Atlas|x64'">
     <LinkIncremental>false</LinkIncremental>
@@ -213,6 +216,7 @@
     <IncludePath>$(VSInstallDir)\DIA SDK\include;$(IncludePath)</IncludePath>
     <LibraryPath>$(VSInstallDir)\DIA SDK\lib;$(LibraryPath)</LibraryPath>
     <PostBuildEventUseInBuild>true</PostBuildEventUseInBuild>
+    <AseApiTargetDefine Condition="'$(AseApiExpectedSteamBuildId)' != ''">ASEAPI_EXPECTED_STEAM_BUILD_ID=$(AseApiExpectedSteamBuildId);</AseApiTargetDefine>
   </PropertyGroup>
   <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Atlas|x64'">
     <ClCompile>
@@ -254,7 +258,7 @@
       <Optimization>MaxSpeed</Optimization>
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
-      <PreprocessorDefinitions>_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING;WIN32;NDEBUG;_WINDOWS;_USRDLL;VERSION_EXPORTS;ARK_EXPORTS;ARK_GAME;POCO_STATIC;_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING;WIN32;NDEBUG;_WINDOWS;_USRDLL;VERSION_EXPORTS;ARK_EXPORTS;ARK_GAME;POCO_STATIC;_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR;$(AseApiTargetDefine)%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
       <AdditionalIncludeDirectories>..\version\Core\Public</AdditionalIncludeDirectories>
@@ -271,7 +275,7 @@
       <OptimizeReferences>true</OptimizeReferences>
       <ModuleDefinitionFile>version.def</ModuleDefinitionFile>
       <ImportLibrary>$(OutDir)ArkApi.lib</ImportLibrary>
-      <AdditionalOptions>/NODEFAULTLIB:libcmt.lib  /ignore:4099
+      <AdditionalOptions>/NODEFAULTLIB:libcmt.lib /ignore:4099 /Brepro /PDBALTPATH:%_PDB%
  %(AdditionalOptions)</AdditionalOptions>
       <AdditionalDependencies>Crypt32.lib;Iphlpapi.lib;ws2_32.lib;winmm.lib;wldap32.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>

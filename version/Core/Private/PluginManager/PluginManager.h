@@ -1,8 +1,10 @@
 #pragma once
 
+#include <atomic>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -28,6 +30,9 @@ namespace API
 		{
 		}
 
+		enum class Phase { Loading, Ready, InitFailed, Unloading, TeardownFailed };
+
+		std::atomic<Phase> phase{Phase::Loading};
 		HINSTANCE h_module;
 		std::string name;
 		std::string full_name;
@@ -68,7 +73,7 @@ namespace API
 		 * \param plugin_name File name of the plugin
 		 * \return Loaded plugin
 		 */
-		std::shared_ptr<Plugin>& LoadPlugin(const std::string& plugin_name) noexcept(false);
+		std::shared_ptr<Plugin> LoadPlugin(const std::string& plugin_name) noexcept(false);
 
 		/**
 		 * \brief Unload plugin by it's name. Plugin must free all used resources.
@@ -76,13 +81,6 @@ namespace API
 		 * \param plugin_name File name of the plugin
 		 */
 		void UnloadPlugin(const std::string& plugin_name) noexcept(false);
-
-		/**
-		 * \brief Find plugin by it's name
-		 * \param plugin_name File name of the plugin
-		 * \return An iterator to the loaded plugin
-		 */
-		std::vector<std::shared_ptr<Plugin>>::const_iterator FindPlugin(const std::string& plugin_name);
 
 		/**
 		* \brief Returns true if plugin was loaded, false otherwise
@@ -115,6 +113,7 @@ namespace API
 		{
 			std::string name;
 			bool unloaded{false};
+			bool restoring{false};
 		};
 
 		struct ReloadFileState
@@ -135,7 +134,13 @@ namespace API
 		static void RemovePluginRegistrations(HMODULE module);
 		static bool TryFreeLibrary(PendingFree& pending);
 		bool IsPendingFree(const std::string& plugin_name) const;
-		void RunReload(const std::string& plugin_name);
+		std::shared_ptr<Plugin> FindPlugin(const std::string& plugin_name);
+		std::shared_ptr<Plugin> RunReload(const std::string& plugin_name);
+		void RestorePluginFiles(const std::string& plugin_name);
+		void ForgetPlugin(const std::shared_ptr<Plugin>& plugin);
+
+		// Lifecycle operations are on the game thread. External readiness queries may run on workers.
+		std::mutex plugins_mutex_;
 
 		std::vector<std::shared_ptr<Plugin>> loaded_plugins_;
 		std::vector<PendingFree> pending_free_;

@@ -97,7 +97,7 @@ struct APrimalTargetableActor : AActor
 	void BPHitEffect(float DamageTaken, FDamageEvent* DamageEvent, APawn* PawnInstigator, AActor* DamageCauser, bool bIsLocalPath, UPrimitiveComponent* HitComponent, FVector DamageLoc, FRotator HitNormal) { NativeCall<void, float, FDamageEvent*, APawn*, AActor*, bool, UPrimitiveComponent*, FVector, FRotator>(this, "APrimalTargetableActor.BPHitEffect", DamageTaken, DamageEvent, PawnInstigator, DamageCauser, bIsLocalPath, HitComponent, DamageLoc, HitNormal); }
 	bool BPSupressImpactEffects(float DamageTaken, FDamageEvent* DamageEvent, APawn* PawnInstigator, AActor* DamageCauser, bool bIsLocalPath, UPrimitiveComponent* HitComponent) { return NativeCall<bool, float, FDamageEvent*, APawn*, AActor*, bool, UPrimitiveComponent*>(this, "APrimalTargetableActor.BPSupressImpactEffects", DamageTaken, DamageEvent, PawnInstigator, DamageCauser, bIsLocalPath, HitComponent); }
 	void OverrideDestroyedMeshTextures(UMeshComponent* meshComp) { NativeCall<void, UMeshComponent*>(this, "APrimalTargetableActor.OverrideDestroyedMeshTextures", meshComp); }
-	void PlayHitEffectGeneric(float DamageTaken, FDamageEvent DamageEvent, APawn* PawnInstigator, AActor* DamageCauser) { NativeCall<void, float, FDamageEvent, APawn*, AActor*>(this, "APrimalTargetableActor.PlayHitEffectGeneric", DamageTaken, DamageEvent, PawnInstigator, DamageCauser); }
+	void PlayHitEffectGeneric(float DamageTaken, FDamageEvent DamageEvent, APawn* PawnInstigator, AActor* DamageCauser) = delete; // Requires the native FDamageEvent copy and vtable contract.
 };
 
 struct APrimalStructure : APrimalTargetableActor
@@ -1170,6 +1170,7 @@ struct UPrimalStructureSettings : UObject
 	float& DecayDestructionPeriodMultiplierField() { return *GetNativePointerField<float*>(this, "UPrimalStructureSettings.DecayDestructionPeriodMultiplier"); }
 };
 
+// Engine-owned view. The Pre-Aquatica PDB reports a 2,944-byte native object.
 struct APrimalStructureExplosive : APrimalStructure
 {
 	char __padding[0xa0L];
@@ -1234,6 +1235,7 @@ struct APrimalStructureItemContainer_SupplyCrate : APrimalStructureItemContainer
 	BitFieldValue<bool, unsigned __int32> bIsBonusCrateField() { return { this, "APrimalStructureItemContainer_SupplyCrate.bIsBonusCrateField" }; }
 };
 
+// Engine-owned view. The Pre-Aquatica PDB reports a 3,776-byte native object.
 struct APrimalStructureItemContainer_HordeCrate : APrimalStructureItemContainer_SupplyCrate
 {
 	UMaterialInterface* ElementPostProcessMaterial;

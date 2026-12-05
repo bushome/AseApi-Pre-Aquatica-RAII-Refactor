@@ -1,5 +1,7 @@
 #pragma once
 
+#include "BuildIdentity.h"
+
 #include <windows.h>
 #include <string>
 
@@ -215,7 +217,7 @@ struct FBoxCenterAndExtent {};
 struct UFont {};
 struct FLeaderboardEntry {};
 struct FAvailableMission;
-struct FActiveEventSupplyCrateWeight {};
+struct FActiveEventSupplyCrateWeight;
 struct APrimalEmitterSpawnable {};
 struct UHexagonTradableOption {};
 struct UAllClustersInventory {};

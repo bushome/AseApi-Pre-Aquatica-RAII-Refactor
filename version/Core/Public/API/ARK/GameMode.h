@@ -1583,6 +1583,7 @@ struct UGameInstance : UObject //, FExec
 	FString PIEMapName;*/
 };
 
+// Engine-owned view. The Pre-Aquatica PDB reports a 1,152-byte native object.
 struct ACustomActorList : AInfo
 {
 	TArray<AActor*> ActorList;

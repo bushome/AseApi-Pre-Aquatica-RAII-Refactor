@@ -214,17 +214,17 @@ namespace API
 		// xor eax, eax; xorps xmm0, xmm0; ret
 		constexpr BYTE stub[] = {0x33, 0xC0, 0x0F, 0x57, 0xC0, 0xC3};
 
-		void* page = VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-		if (page != nullptr)
+		VirtualAllocation page(VirtualAlloc(nullptr, 4096, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+		if (page)
 		{
-			memset(page, 0xCC, 4096);
-			memcpy(page, stub, sizeof(stub));
+			memset(page.get(), 0xCC, 4096);
+			memcpy(page.get(), stub, sizeof(stub));
 
 			DWORD old_protect;
-			if (VirtualProtect(page, 4096, PAGE_EXECUTE_READ, &old_protect))
+			if (VirtualProtect(page.get(), 4096, PAGE_EXECUTE_READ, &old_protect))
 			{
-				FlushInstructionCache(GetCurrentProcess(), page, 4096);
-				missing_function_stub_ = page;
+				FlushInstructionCache(GetCurrentProcess(), page.get(), 4096);
+				missing_function_stub_ = std::move(page);
 			}
 		}
 	}
@@ -369,15 +369,16 @@ namespace API
 
 		if (storage && iter->second == nullptr)
 		{
-			void* block = nullptr;
-			if (missing_blocks_ < max_missing_blocks)
+			iter->second = shared_missing_block;
+			if (missing_blocks_.size() < max_missing_blocks)
 			{
-				block = VirtualAlloc(nullptr, missing_block_size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-				if (block != nullptr)
-					++missing_blocks_;
+				VirtualAllocation block(VirtualAlloc(nullptr, missing_block_size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE));
+				if (block)
+				{
+					missing_blocks_.push_back(std::move(block));
+					iter->second = missing_blocks_.back().get();
+				}
 			}
-
-			iter->second = block != nullptr ? block : shared_missing_block;
 		}
 
 		if (reported_miss != nullptr)
@@ -445,7 +446,7 @@ namespace API
 		{
 			const void* caller = PluginCallSite(call_site);
 			ReportMissing(name, false, caller != nullptr ? caller : CallerOutsideApi());
-			return missing_function_stub_;
+			return missing_function_stub_.get();
 		}
 
 		return reinterpret_cast<LPVOID>(module_base_ + static_cast<DWORD64>(*value));
@@ -475,7 +476,7 @@ namespace API
 
 	bool Offsets::IsMissingFunctionStub(LPVOID address) const
 	{
-		return address != nullptr && address == missing_function_stub_;
+		return address != nullptr && address == missing_function_stub_.get();
 	}
 
 	BitField Offsets::GetBitFieldInternal(const void* base, std::string_view name, bool legacy, const void* caller)

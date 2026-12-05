@@ -5,6 +5,7 @@
 #include <sstream>
 #include <unordered_set>
 
+#include <API/BuildIdentity.h>
 #include <Logger/Logger.h>
 #include <Tools.h>
 
@@ -16,6 +17,33 @@
 
 namespace API
 {
+	namespace
+	{
+		struct PluginFiles
+		{
+			std::filesystem::path active;
+			std::filesystem::path update;
+			std::filesystem::path pending;
+			std::filesystem::path backup;
+			std::filesystem::path staging;
+			std::filesystem::path failed;
+			std::filesystem::path first_install;
+
+			explicit PluginFiles(const std::string& path)
+				: active(path), update(path + ".ArkApi"), pending(path + ".ArkApi.pending"),
+				  backup(path + ".ArkApi.bak"), staging(path + ".ArkApi.stage"), failed(path + ".ArkApi.failed"),
+				  first_install(path + ".ArkApi.new")
+			{}
+		};
+
+		void MovePluginFile(const std::filesystem::path& from, const std::filesystem::path& to, DWORD flags)
+		{
+			if (!MoveFileExW(from.c_str(), to.c_str(), flags | MOVEFILE_WRITE_THROUGH))
+				throw std::filesystem::filesystem_error("Could not move plugin file", from, to,
+					std::error_code(static_cast<int>(GetLastError()), std::system_category()));
+		}
+	}
+
 	PluginManager& PluginManager::Get()
 	{
 		static PluginManager instance;
@@ -33,7 +61,7 @@ namespace API
 		for (const auto& dir_name : fs::directory_iterator(dir_path))
 		{
 			const auto& path = dir_name.path();
-			const auto filename = path.filename().stem().generic_string();
+			const auto filename = path.filename().generic_string();
 
 			try
 			{
@@ -80,7 +108,8 @@ namespace API
 
 	bool PluginManager::IsValidPluginName(const std::string& plugin_name)
 	{
-		if (plugin_name.empty() || plugin_name == "." || plugin_name.find("..") != std::string::npos)
+		if (plugin_name.empty() || plugin_name.back() == '.' || plugin_name.back() == ' '
+			|| plugin_name.find("..") != std::string::npos)
 		{
 			return false;
 		}
@@ -116,25 +145,7 @@ namespace API
 				continue;
 			}
 
-			const auto filename = path.filename().stem().generic_string();
-
-			const std::string dir_file_path = dir_path + "/" + filename;
-			const std::string full_dll_path = dir_file_path + "/" + filename + ".dll";
-			const std::string new_full_dll_path = dir_file_path + "/" + filename + ".dll.ArkApi";
-
-			// Loads the new .dll.ArkApi if it exists on startup as well
-			std::error_code copy_ec;
-			if (fs::exists(new_full_dll_path, copy_ec))
-			{
-				if (fs::copy_file(new_full_dll_path, full_dll_path, fs::copy_options::overwrite_existing, copy_ec))
-				{
-					fs::remove(new_full_dll_path, copy_ec);
-				}
-				else
-				{
-					Log::GetLog()->warn("({}) Failed to copy {}: {}", __FUNCTION__, new_full_dll_path, copy_ec.message());
-				}
-			}
+			const auto filename = path.filename().generic_string();
 
 			candidates.push_back({filename, ReadPluginInfo(filename)["Dependencies"].get<std::vector<std::string>>()});
 		}
@@ -156,7 +167,7 @@ namespace API
 			{
 				std::stringstream stream;
 
-				std::shared_ptr<Plugin>& plugin = LoadPlugin(candidate.name);
+				const auto plugin = RunReload(candidate.name);
 
 				stream << "Loaded plugin " << (plugin->full_name.empty() ? plugin->name : plugin->full_name) << " V" <<
 					plugin->version << " (" << plugin->description << ")";
@@ -199,6 +210,15 @@ namespace API
 			}
 
 			visiting.erase(candidate.name);
+			for (const auto& dependency : candidate.dependencies)
+			{
+				if (attempted.contains(dependency) && !IsPluginLoaded(dependency))
+				{
+					attempted.insert(candidate.name);
+					Log::GetLog()->error("Plugin {} cannot start because {} failed to load", candidate.name, dependency);
+					return;
+				}
+			}
 			load(candidate);
 		};
 
@@ -227,9 +247,12 @@ namespace API
 		Log::GetLog()->info("Loaded all plugins\n");
 	}
 
-	std::shared_ptr<Plugin>& PluginManager::LoadPlugin(const std::string& plugin_name) noexcept(false)
+	std::shared_ptr<Plugin> PluginManager::LoadPlugin(const std::string& plugin_name) noexcept(false)
 	{
 		namespace fs = std::filesystem;
+
+		if (!static_cast<ArkApi::Commands&>(*game_api->GetCommands()).IsGameThread())
+			throw std::runtime_error("Plugin loading must run on the game thread");
 
 		if (!IsValidPluginName(plugin_name))
 		{
@@ -245,7 +268,7 @@ namespace API
 			throw std::runtime_error("Plugin " + plugin_name + " does not exist");
 		}
 
-		if (IsPluginLoaded(plugin_name))
+		if (FindPlugin(plugin_name))
 		{
 			throw std::runtime_error("Plugin " + plugin_name + " was already loaded");
 		}
@@ -253,7 +276,7 @@ namespace API
 		// the previous instance has to be gone, otherwise LoadLibrary would hand back the old image
 		for (auto iter = pending_free_.begin(); iter != pending_free_.end(); ++iter)
 		{
-			if (iter->name == plugin_name)
+			if (_stricmp(iter->name.c_str(), plugin_name.c_str()) == 0)
 			{
 				if (!TryFreeLibrary(*iter))
 				{
@@ -274,51 +297,72 @@ namespace API
 			throw std::runtime_error("Plugin " + plugin_name + " requires newer API version!");
 		}
 
+		for (const auto& dependency : plugin_info["Dependencies"])
+		{
+			const auto required = FindPlugin(dependency.get_ref<const std::string&>());
+			if (required && required->phase != Plugin::Phase::Ready)
+				throw std::runtime_error("Plugin " + dependency.get<std::string>() + " is not ready");
+		}
+
 		auto plugin = std::make_shared<Plugin>(nullptr, plugin_name, plugin_info["FullName"],
 		                                       plugin_info["Description"], plugin_info["Version"],
 		                                       plugin_info["MinApiVersion"],
 		                                       plugin_info["Dependencies"], plugin_info["PreventUnloading"]);
 
-		HINSTANCE h_module;
+#ifdef ARK_GAME
+		const auto abi = plugin_info.find("ApiAbiGeneration");
+		if (abi != plugin_info.end()
+			&& (!abi->is_number_integer() || *abi != ASEAPI_PLUGIN_ABI_GENERATION))
+		{
+			throw std::runtime_error("Plugin " + plugin_name + " requires a different API ABI generation (this API: "
+				+ std::to_string(ASEAPI_PLUGIN_ABI_GENERATION) + ")");
+		}
+#endif
+
+		{
+			std::lock_guard lock(plugins_mutex_);
+			loaded_plugins_.push_back(plugin);
+		}
+
+		DWORD load_error = ERROR_SUCCESS;
 		{
 			const CrashDiagnostics::Activity activity("DLL load", nullptr, plugin_name);
-			h_module = LoadLibraryA(full_dll_path.c_str());
+			plugin->h_module = LoadLibraryA(full_dll_path.c_str());
+			if (!plugin->h_module)
+				load_error = GetLastError();
 		}
-		if (h_module == nullptr)
+		if (!plugin->h_module)
 		{
+			ForgetPlugin(plugin);
 			throw std::runtime_error(
-				"Failed to load plugin - " + plugin_name + "\nError code: " + std::to_string(GetLastError()));
+				"Failed to load plugin - " + plugin_name + "\nError code: " + std::to_string(load_error));
 		}
 
-		plugin->h_module = h_module;
-
-		// Calls Plugin_Init (if found) after loading DLL
-		// Note: DllMain callbacks during LoadLibrary is load-locked so we cannot do things like WaitForMultipleObjects on threads
-		using pfnPluginInit = void(__fastcall*)();
-		const auto pfn_init = reinterpret_cast<pfnPluginInit>(GetProcAddress(h_module, "Plugin_Init"));
-		if (pfn_init != nullptr)
+		// Plugin_Init runs after LoadLibrary completes and releases the loader lock.
+		using PluginEntry = void(__fastcall*)();
+		const auto init = reinterpret_cast<PluginEntry>(GetProcAddress(plugin->h_module, "Plugin_Init"));
+		if (init)
 		{
-			std::string init_error;
-
+			std::string failure;
 			try
 			{
-				const CrashDiagnostics::Activity activity("plugin init", h_module, plugin_name);
-				pfn_init();
+				const CrashDiagnostics::Activity activity("plugin init", plugin->h_module, plugin_name);
+				init();
 			}
 			catch (const std::exception& error)
 			{
-				init_error = error.what();
+				plugin->phase = Plugin::Phase::InitFailed;
+				failure = error.what();
 			}
 			catch (...)
 			{
-				init_error = "unknown exception";
+				plugin->phase = Plugin::Phase::InitFailed;
+				failure = "unknown exception";
 			}
 
-			if (!init_error.empty())
+			if (plugin->phase == Plugin::Phase::InitFailed)
 			{
-				// Track the image even when initialization fails, so a retry cannot initialize
-				// the same mapped DLL again and cleanup can use its pre-unload export.
-				loaded_plugins_.push_back(plugin);
+				dynamic_cast<Hooks&>(*game_api->GetHooks()).PauseModuleHooks(plugin->h_module);
 				if (GetSettingBool(ReadSettings(), "UnloadPluginOnInitFailure", false))
 				{
 					try
@@ -330,34 +374,45 @@ namespace API
 						Log::GetLog()->warn("Failed to clean up {} after init failure: {}", plugin_name, error.what());
 					}
 				}
-
-				throw std::runtime_error("Plugin_Init of " + plugin_name + " failed - " + init_error);
+				if (FindPlugin(plugin_name))
+					RemovePluginRegistrations(plugin->h_module);
+				throw std::runtime_error("Plugin_Init of " + plugin_name + " failed"
+					+ (failure.empty() ? std::string{} : ": " + failure));
 			}
 		}
 
-		return loaded_plugins_.emplace_back(std::move(plugin));
+		plugin->phase = Plugin::Phase::Ready;
+		return plugin;
 	}
 
 	void PluginManager::UnloadPlugin(const std::string& plugin_name) noexcept(false)
 	{
-		const auto iter = FindPlugin(plugin_name);
-		if (iter == loaded_plugins_.end())
+		auto& commands = static_cast<ArkApi::Commands&>(*game_api->GetCommands());
+		if (!commands.IsGameThread())
+			throw std::runtime_error("Plugin unloading must run on the game thread");
+
+		const auto plugin = FindPlugin(plugin_name);
+		if (!plugin)
 		{
 			throw std::runtime_error("Plugin " + plugin_name + " is not loaded");
 		}
 
-		const std::shared_ptr<Plugin> plugin = *iter;
+		const auto phase = plugin->phase.load();
+		if (phase == Plugin::Phase::TeardownFailed)
+			throw std::runtime_error("Plugin " + plugin_name + " requires a server restart after failed teardown");
+		if (phase == Plugin::Phase::Loading || phase == Plugin::Phase::Unloading)
+			throw std::runtime_error("Plugin " + plugin_name + " is already in a lifecycle callback");
 		if (plugin->prevent_unloading)
 			throw std::runtime_error("Plugin " + plugin_name + " requires a server restart (PreventUnloading=true)");
 
-		auto& commands = dynamic_cast<ArkApi::Commands&>(*game_api->GetCommands());
 		auto dispatch_lock = commands.TryLockDispatch();
 		if (!dispatch_lock.owns_lock() || IsModuleOnStack(plugin->h_module))
 			throw std::runtime_error("Plugin " + plugin_name + " is still executing, try again");
 
 		for (const auto& other : loaded_plugins_)
 		{
-			if (std::find(other->dependencies.begin(), other->dependencies.end(), plugin_name) != other->dependencies.end())
+			if (other != plugin && other->phase != Plugin::Phase::InitFailed
+				&& std::find(other->dependencies.begin(), other->dependencies.end(), plugin_name) != other->dependencies.end())
 			{
 				throw std::runtime_error("Plugin " + other->name + " depends on " + plugin_name);
 			}
@@ -372,13 +427,18 @@ namespace API
 
 		// Prevent fresh engine-hook entries before inspecting stacks. Owned background workers
 		// without an engine frame are stopped by the plugin's cleanup export.
+		PendingFree pending{plugin->h_module, plugin_name};
+		pending_free_.reserve(pending_free_.size() + 1);
 		auto& hooks = dynamic_cast<Hooks&>(*game_api->GetHooks());
 		hooks.PauseModuleHooks(plugin->h_module);
 		if (HasForeignModuleFrames(plugin->h_module, true))
 		{
-			hooks.ResumeModuleHooks(plugin->h_module);
+			if (phase == Plugin::Phase::Ready)
+				hooks.ResumeModuleHooks(plugin->h_module);
 			throw std::runtime_error("Plugin " + plugin_name + " has an active engine call, try again");
 		}
+
+		plugin->phase = Plugin::Phase::Unloading;
 
 		// Calls Plugin_Unload (if found) just before unloading DLL to let DLL gracefully clean up
 		// Note: DllMain callbacks during FreeLibrary is load-locked so we cannot do things like WaitForMultipleObjects on threads
@@ -395,28 +455,30 @@ namespace API
 			}
 			catch (const std::exception& error)
 			{
+				plugin->phase = Plugin::Phase::TeardownFailed;
 				unload_error = error.what();
 			}
 			catch (...)
 			{
+				plugin->phase = Plugin::Phase::TeardownFailed;
 				unload_error = "unknown exception";
 			}
 
 			// its cleanup did not finish, threads may still run in it, so it stays loaded
-			if (!unload_error.empty())
+			if (plugin->phase == Plugin::Phase::TeardownFailed)
 			{
 				// A partial cleanup is unsafe to resume; leave the module mapped with its registrations purged.
 				RemovePluginRegistrations(plugin->h_module);
-				throw std::runtime_error("Failed to unload plugin - " + plugin_name + ": " + unload_error);
+				throw std::runtime_error("Failed to unload plugin - " + plugin_name
+					+ (unload_error.empty() ? std::string{} : ": " + unload_error));
 			}
 		}
 
 		RemovePluginRegistrations(plugin->h_module);
 
-		loaded_plugins_.erase(remove(loaded_plugins_.begin(), loaded_plugins_.end(), plugin), loaded_plugins_.end());
-
-		// may still be on the stack, free it later
-		pending_free_.push_back({plugin->h_module, plugin_name});
+		// The image may still be on the stack. Transfer its reference to the deferred queue.
+		pending_free_.push_back(std::move(pending));
+		ForgetPlugin(plugin);
 	}
 
 	void PluginManager::RemovePluginRegistrations(HMODULE module)
@@ -460,7 +522,7 @@ namespace API
 	{
 		return std::any_of(pending_free_.begin(), pending_free_.end(), [&plugin_name](const PendingFree& pending)
 		{
-			return pending.name == plugin_name;
+			return _stricmp(pending.name.c_str(), plugin_name.c_str()) == 0;
 		});
 	}
 
@@ -520,63 +582,133 @@ namespace API
 			}
 
 			std::erase_if(pending_reloads_, [&](const PendingReload& r) { return r.name == reload.name; });
-			RunReload(reload.name);
-		}
-	}
-
-	void PluginManager::RunReload(const std::string& plugin_name)
-	{
-		namespace fs = std::filesystem;
-
-		const std::string plugin_folder = GetPluginsDir() + "/" + plugin_name + "/";
-		const std::string plugin_file_path = plugin_folder + plugin_name + ".dll";
-		const std::string new_plugin_file_path = plugin_folder + plugin_name + ".dll.ArkApi";
-		const std::string backup_file_path = plugin_folder + plugin_name + ".dll.ArkApi.bak";
-
-		std::error_code ec;
-		const bool has_backup = fs::copy_file(plugin_file_path, backup_file_path, fs::copy_options::overwrite_existing,
-		                                      ec);
-
-		if (!fs::copy_file(new_plugin_file_path, plugin_file_path, fs::copy_options::overwrite_existing, ec))
-		{
-			Log::GetLog()->error("Failed to replace plugin {} ({}), loading the old version", plugin_name, ec.message());
-		}
-		else
-		{
-			fs::remove(new_plugin_file_path, ec);
-
 			try
 			{
-				LoadPlugin(plugin_name);
-				Log::GetLog()->info("Reloaded plugin - {}", plugin_name);
-				fs::remove(backup_file_path, ec);
-				return;
+				if (reload.restoring)
+					RestorePluginFiles(reload.name);
+				const auto plugin = reload.restoring ? LoadPlugin(reload.name) : RunReload(reload.name);
+				Log::GetLog()->info("Loaded plugin {} V{}", plugin->name, plugin->version);
 			}
 			catch (const std::exception& error)
 			{
-				Log::GetLog()->error("Failed to reload plugin {} - {}", plugin_name, error.what());
+				Log::GetLog()->error("Plugin {} update: {}", reload.name, error.what());
 			}
+		}
+	}
 
-			if (!has_backup || IsPendingFree(plugin_name)
-				|| !fs::copy_file(backup_file_path, plugin_file_path, fs::copy_options::overwrite_existing, ec))
-			{
-				Log::GetLog()->error("Could not restore the old version of plugin {}", plugin_name);
-				return;
-			}
+	void PluginManager::RestorePluginFiles(const std::string& plugin_name)
+	{
+		namespace fs = std::filesystem;
+		const PluginFiles files(GetPluginsDir() + "/" + plugin_name + "/" + plugin_name + ".dll");
+		if (!fs::exists(files.pending))
+			return;
 
-			Log::GetLog()->warn("Restored the old version of plugin {}", plugin_name);
+		if (fs::exists(files.backup))
+		{
+			fs::copy_file(files.backup, files.staging, fs::copy_options::overwrite_existing);
+			MovePluginFile(files.staging, files.active, MOVEFILE_REPLACE_EXISTING);
+			Log::GetLog()->warn("Restored the previous DLL for {}", plugin_name);
+		}
+		else if (fs::exists(files.first_install))
+		{
+			fs::remove(files.active);
 		}
 
-		fs::remove(backup_file_path, ec);
+		fs::remove(files.backup);
+		fs::remove(files.first_install);
+		MovePluginFile(files.pending, files.failed, MOVEFILE_REPLACE_EXISTING);
+	}
 
+	std::shared_ptr<Plugin> PluginManager::RunReload(const std::string& plugin_name)
+	{
+		namespace fs = std::filesystem;
+
+		if (!IsValidPluginName(plugin_name))
+			throw std::runtime_error("Invalid plugin name " + plugin_name);
+
+		const PluginFiles files(GetPluginsDir() + "/" + plugin_name + "/" + plugin_name + ".dll");
+		if (fs::exists(files.pending))
+		{
+			// Recover an interrupted replacement before considering a newly supplied update.
+			RestorePluginFiles(plugin_name);
+			return LoadPlugin(plugin_name);
+		}
+		if (!fs::exists(files.update))
+			return LoadPlugin(plugin_name);
+		if (fs::exists(files.backup))
+		{
+			Log::GetLog()->warn("Plugin {} update is waiting for its existing .ArkApi.bak to be cleared", plugin_name);
+			return LoadPlugin(plugin_name);
+		}
+
+		bool had_original = false;
+		fs::remove(files.first_install); // discard any marker left after a completed rollback
 		try
 		{
-			LoadPlugin(plugin_name);
+			// Claim this update by rename. A later upload keeps its own .ArkApi path.
+			MovePluginFile(files.update, files.pending, 0);
+			had_original = fs::exists(files.active);
+			if (had_original)
+			{
+				fs::copy_file(files.active, files.staging, fs::copy_options::overwrite_existing);
+				MovePluginFile(files.staging, files.backup, 0);
+			}
+			else
+			{
+				std::ofstream marker(files.first_install, std::ios::binary);
+				marker.close();
+				if (!marker)
+					throw std::runtime_error("Could not record that this is the first install");
+			}
+			fs::copy_file(files.pending, files.staging, fs::copy_options::overwrite_existing);
+			MovePluginFile(files.staging, files.active, MOVEFILE_REPLACE_EXISTING);
 		}
 		catch (const std::exception& error)
 		{
-			Log::GetLog()->error("Failed to load plugin {} - {}", plugin_name, error.what());
+			Log::GetLog()->error("Could not stage update for {}: {}", plugin_name, error.what());
+			if (fs::exists(files.pending))
+			{
+				// The active file is untouched. Only the candidate needs to be retained.
+				fs::remove(files.backup);
+				fs::remove(files.first_install);
+				MovePluginFile(files.pending, files.failed, MOVEFILE_REPLACE_EXISTING);
+			}
+			return LoadPlugin(plugin_name);
 		}
+
+		std::shared_ptr<Plugin> plugin;
+		try
+		{
+			plugin = LoadPlugin(plugin_name);
+		}
+		catch (const std::exception& error)
+		{
+			Log::GetLog()->error("Replacement for {} failed: {}", plugin_name, error.what());
+			if (IsPendingFree(plugin_name))
+			{
+				pending_reloads_.push_back({plugin_name, true, true});
+				throw std::runtime_error("Restoration is waiting for the failed DLL to unmap");
+			}
+			if (FindPlugin(plugin_name))
+				throw std::runtime_error("Failed image is still mapped. The pending update and backup are preserved for restart");
+
+			RestorePluginFiles(plugin_name);
+			if (!had_original)
+				throw;
+			return LoadPlugin(plugin_name);
+		}
+
+		// Commit the update only after Plugin_Init succeeds.
+		std::error_code cleanup_error;
+		fs::remove(files.backup, cleanup_error);
+		if (!cleanup_error)
+			fs::remove(files.first_install, cleanup_error);
+		if (!cleanup_error)
+			fs::remove(files.pending, cleanup_error);
+		if (cleanup_error)
+			Log::GetLog()->warn("Plugin {} is ready but its update files could not be cleared: {}",
+			                    plugin_name, cleanup_error.message());
+		return plugin;
 	}
 
 	nlohmann::json PluginManager::ReadPluginInfo(const std::string& plugin_name)
@@ -634,6 +766,8 @@ namespace API
 		read("MinApiVersion", .0f, is_number);
 		read("Dependencies", std::vector<std::string>{}, is_string_array);
 		read("PreventUnloading", false, [](const nlohmann::json& value) { return value.is_boolean(); });
+		if (const auto abi = plugin_info.find("ApiAbiGeneration"); abi != plugin_info.end())
+			plugin_info_result["ApiAbiGeneration"] = *abi;
 
 		return plugin_info_result;
 	}
@@ -642,7 +776,7 @@ namespace API
 	{
 		for (const auto& plugin : loaded_plugins_)
 		{
-			if (plugin->dependencies.empty())
+			if (plugin->phase != Plugin::Phase::Ready || plugin->dependencies.empty())
 			{
 				continue;
 			}
@@ -658,24 +792,33 @@ namespace API
 		}
 	}
 
-	std::vector<std::shared_ptr<Plugin>>::const_iterator PluginManager::FindPlugin(const std::string& plugin_name)
+	std::shared_ptr<Plugin> PluginManager::FindPlugin(const std::string& plugin_name)
 	{
-		const auto iter = std::find_if(loaded_plugins_.begin(), loaded_plugins_.end(),
-		                               [&plugin_name](const std::shared_ptr<Plugin>& plugin) -> bool
-		                               {
-			                               return plugin->name == plugin_name;
-		                               });
+		std::lock_guard lock(plugins_mutex_);
+		const auto iter = std::find_if(loaded_plugins_.begin(), loaded_plugins_.end(), [&](const auto& plugin)
+		{
+			return _stricmp(plugin->name.c_str(), plugin_name.c_str()) == 0;
+		});
+		return iter == loaded_plugins_.end() ? nullptr : *iter;
+	}
 
-		return iter;
+	void PluginManager::ForgetPlugin(const std::shared_ptr<Plugin>& plugin)
+	{
+		std::lock_guard lock(plugins_mutex_);
+		std::erase(loaded_plugins_, plugin);
 	}
 
 	bool PluginManager::IsPluginLoaded(const std::string& plugin_name)
 	{
-		return FindPlugin(plugin_name) != loaded_plugins_.end();
+		const auto plugin = FindPlugin(plugin_name);
+		return plugin && plugin->phase == Plugin::Phase::Ready;
 	}
 
 	void PluginManager::DetectPluginChangesTimerCallback()
 	{
+		if (!static_cast<ArkApi::Commands&>(*game_api->GetCommands()).IsGameThread())
+			return;
+
 		auto& pluginManager = Get();
 
 		const time_t now = time(nullptr);
@@ -708,14 +851,16 @@ namespace API
 
 		for (const auto& plugin : loaded_plugins_)
 		{
-			if (plugin->prevent_unloading)
+			if (plugin->phase != Plugin::Phase::Ready || plugin->prevent_unloading)
 				continue;
 			const std::string& filename = plugin->name;
-			const std::string new_plugin_file_path = plugins_dir + "/" + filename + "/" + filename + ".dll.ArkApi";
+			const PluginFiles files(plugins_dir + "/" + filename + "/" + filename + ".dll");
 
+			if (fs::exists(files.pending) || fs::exists(files.backup))
+				continue;
 			std::error_code ec;
-			const auto size = fs::file_size(new_plugin_file_path, ec);
-			const auto write_time = ec ? fs::file_time_type{} : fs::last_write_time(new_plugin_file_path, ec);
+			const auto size = fs::file_size(files.update, ec);
+			const auto write_time = ec ? fs::file_time_type{} : fs::last_write_time(files.update, ec);
 			if (ec)
 			{
 				reload_candidates_.erase(filename);
@@ -731,7 +876,7 @@ namespace API
 				continue;
 			}
 
-			const HANDLE file = CreateFileW(fs::path(new_plugin_file_path).c_str(), GENERIC_READ, 0, nullptr,
+			const HANDLE file = CreateFileW(files.update.c_str(), GENERIC_READ, 0, nullptr,
 			                                OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
 			if (file == INVALID_HANDLE_VALUE)
 			{

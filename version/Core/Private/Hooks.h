@@ -2,6 +2,8 @@
 
 #include <IHooks.h>
 
+#include "VirtualAllocation.h"
+
 #include <memory>
 #include <mutex>
 #include <unordered_map>
@@ -70,6 +72,8 @@ namespace API
 		std::unordered_map<LPVOID, Target> targets_;
 		std::unordered_set<HMODULE> paused_modules_;
 
+		// Published relays and native trampolines survive removal until the API exits.
+		std::vector<VirtualAllocation> thunk_pages_;
 		BYTE* thunk_page_{nullptr};
 		size_t thunk_page_used_{0};
 

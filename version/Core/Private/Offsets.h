@@ -8,6 +8,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "VirtualAllocation.h"
+
 namespace API
 {
 	struct NameHash
@@ -242,13 +244,13 @@ namespace API
 		static const void* PluginCallSite(const void* call_site);
 
 		DWORD64 module_base_;
-		LPVOID missing_function_stub_{nullptr};
+		VirtualAllocation missing_function_stub_;
 
 		NameTable<intptr_t> offsets_dump_;
 		NameTable<BitField> bitfields_dump_;
 
 		std::mutex missing_mutex_;
 		NameMap<void*> missing_;
-		size_t missing_blocks_{0};
+		std::vector<VirtualAllocation> missing_blocks_;
 	};
 } // namespace API
