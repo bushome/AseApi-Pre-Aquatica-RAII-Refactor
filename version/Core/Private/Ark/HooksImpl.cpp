@@ -3,6 +3,7 @@
 #include "ApiUtils.h"
 #include "../Commands.h"
 #include "../Hooks.h"
+#include "../Helpers.h"
 #include "../PluginManager/PluginManager.h"
 #include "../IBaseApi.h"
 #include <../Private/Ark/Globals.h>
@@ -11,10 +12,12 @@
 
 namespace ArkApi
 {
-	// Hooks declaration
-	DECLARE_HOOK(UEngine_Init, void, DWORD64, DWORD64);
-	DECLARE_HOOK(UWorld_InitWorld, void, UWorld*, DWORD64);
-	DECLARE_HOOK(UWorld_Tick, void, DWORD64, DWORD64, float);
+	static_assert(sizeof(UWorld::InitializationValues) == 4);
+	static_assert(sizeof(UWorld::InitializationValues) == 4);
+	// Core prototypes verified against the Pre-Aquatica build 13834083 PDB.
+	DECLARE_HOOK(UEngine_Init, void, UEngine*, IEngineLoop*);
+	DECLARE_HOOK(UWorld_InitWorld, void, UWorld*, UWorld::InitializationValues);
+	DECLARE_HOOK(UWorld_Tick, void, UWorld*, ELevelTick, float);
 	DECLARE_HOOK(AShooterGameMode_InitGame, void, AShooterGameMode*, FString*, FString*, FString*);
 	DECLARE_HOOK(AShooterPlayerController_ServerSendChatMessage_Impl, void, AShooterPlayerController*, FString*,
 	EChatSendMode::Type);
@@ -28,40 +31,58 @@ namespace ArkApi
 	DECLARE_HOOK(AShooterPlayerController_Possess, void, AShooterPlayerController*, APawn*);
 	DECLARE_HOOK(AShooterGameMode_Logout, void, AShooterGameMode*, AController*);
 
-	void InitHooks()
+	bool InitHooks()
 	{
-		auto& hooks = API::game_api->GetHooks();
+		auto& hooks = static_cast<API::Hooks&>(*API::game_api->GetHooks());
 
-		hooks->SetHook("UEngine.Init", &Hook_UEngine_Init, &UEngine_Init_original);
-		hooks->SetHook("UWorld.InitWorld", &Hook_UWorld_InitWorld, &UWorld_InitWorld_original);
-		hooks->SetHook("UWorld.Tick", &Hook_UWorld_Tick, &UWorld_Tick_original);
-		hooks->SetHook("AShooterGameMode.InitGame", &Hook_AShooterGameMode_InitGame,
-			&AShooterGameMode_InitGame_original);
-		hooks->SetHook("AShooterPlayerController.ServerSendChatMessage_Implementation",
-			&Hook_AShooterPlayerController_ServerSendChatMessage_Impl,
-			&AShooterPlayerController_ServerSendChatMessage_Impl_original);
-		hooks->SetHook("APlayerController.ConsoleCommand", &Hook_APlayerController_ConsoleCommand,
-			&APlayerController_ConsoleCommand_original);
-		hooks->SetHook("AShooterPlayerController.ConsoleCommand", &Hook_AShooterPlayerController_ConsoleCommand,
-			&AShooterPlayerController_ConsoleCommand_original);
-		hooks->SetHook("RCONClientConnection.ProcessRCONPacket", &Hook_RCONClientConnection_ProcessRCONPacket,
-			&RCONClientConnection_ProcessRCONPacket_original);
-		hooks->SetHook("AGameState.DefaultTimer", &Hook_AGameState_DefaultTimer, &AGameState_DefaultTimer_original);
-		hooks->SetHook("AShooterGameMode.BeginPlay", &Hook_AShooterGameMode_BeginPlay,
-			&AShooterGameMode_BeginPlay_original);
-		hooks->SetHook("URCONServer.Init", &Hook_URCONServer_Init, &URCONServer_Init_original);
-		hooks->SetHook("APlayerController.ServerReceivedPlayerControllerAck_Implementation", &Hook_APlayerController_ServerReceivedPlayerControllerAck_Implementation,
-			&APlayerController_ServerReceivedPlayerControllerAck_Implementation_original);
-		hooks->SetHook("AShooterPlayerController.Possess", &Hook_AShooterPlayerController_Possess,
-			&AShooterPlayerController_Possess_original);
-		hooks->SetHook("AShooterGameMode.Logout", &Hook_AShooterGameMode_Logout, &AShooterGameMode_Logout_original);
+		const auto module = API::GetModuleFromAddress(reinterpret_cast<const void*>(&InitHooks));
+		bool installed;
+		try
+		{
+			installed =
+				hooks.SetHook("UEngine.Init", &Hook_UEngine_Init, &UEngine_Init_original) &&
+				hooks.SetHook("UWorld.InitWorld", &Hook_UWorld_InitWorld, &UWorld_InitWorld_original) &&
+				hooks.SetHook("UWorld.Tick", &Hook_UWorld_Tick, &UWorld_Tick_original) &&
+				hooks.SetHook("AShooterGameMode.InitGame", &Hook_AShooterGameMode_InitGame,
+					&AShooterGameMode_InitGame_original) &&
+				hooks.SetHook("AShooterPlayerController.ServerSendChatMessage_Implementation",
+					&Hook_AShooterPlayerController_ServerSendChatMessage_Impl,
+					&AShooterPlayerController_ServerSendChatMessage_Impl_original) &&
+				hooks.SetHook("APlayerController.ConsoleCommand", &Hook_APlayerController_ConsoleCommand,
+					&APlayerController_ConsoleCommand_original) &&
+				hooks.SetHook("AShooterPlayerController.ConsoleCommand", &Hook_AShooterPlayerController_ConsoleCommand,
+					&AShooterPlayerController_ConsoleCommand_original) &&
+				hooks.SetHook("RCONClientConnection.ProcessRCONPacket", &Hook_RCONClientConnection_ProcessRCONPacket,
+					&RCONClientConnection_ProcessRCONPacket_original) &&
+				hooks.SetHook("AGameState.DefaultTimer", &Hook_AGameState_DefaultTimer, &AGameState_DefaultTimer_original) &&
+				hooks.SetHook("AShooterGameMode.BeginPlay", &Hook_AShooterGameMode_BeginPlay,
+					&AShooterGameMode_BeginPlay_original) &&
+				hooks.SetHook("URCONServer.Init", &Hook_URCONServer_Init, &URCONServer_Init_original) &&
+				hooks.SetHook("APlayerController.ServerReceivedPlayerControllerAck_Implementation", &Hook_APlayerController_ServerReceivedPlayerControllerAck_Implementation,
+					&APlayerController_ServerReceivedPlayerControllerAck_Implementation_original) &&
+				hooks.SetHook("AShooterPlayerController.Possess", &Hook_AShooterPlayerController_Possess,
+					&AShooterPlayerController_Possess_original) &&
+				hooks.SetHook("AShooterGameMode.Logout", &Hook_AShooterGameMode_Logout, &AShooterGameMode_Logout_original);
+		}
+		catch (...)
+		{
+			hooks.RemoveModuleHooks(module);
+			throw;
+		}
+		if (!installed)
+		{
+			hooks.RemoveModuleHooks(module);
+			Log::GetLog()->critical("Plugin startup canceled after mandatory Ark API hook registration failed");
+			return false;
+		}
 
 		Log::GetLog()->info("Initialized hooks\n");
+		return true;
 	}
 
 	// Hooks
 
-	void Hook_UEngine_Init(DWORD64 _this, DWORD64 InEngineLoop)
+	void Hook_UEngine_Init(UEngine* _this, IEngineLoop* InEngineLoop)
 	{
 		static_cast<API::Hooks&>(*API::game_api->GetHooks()).FinishBootstrap();
 		static_cast<ArkApi::Commands&>(*API::game_api->GetCommands()).MarkGameThread();
@@ -82,7 +103,7 @@ namespace ArkApi
 		API::game_api->RegisterCommands();
 	}
 
-	void Hook_UWorld_InitWorld(UWorld* world, DWORD64 ivs)
+	void Hook_UWorld_InitWorld(UWorld* world, UWorld::InitializationValues ivs)
 	{
 		Log::GetLog()->info("UWorld::InitWorld was called");
 
@@ -91,7 +112,7 @@ namespace ArkApi
 		UWorld_InitWorld_original(world, ivs);
 	}
 
-	void Hook_UWorld_Tick(DWORD64 world, DWORD64 tick_type, float delta_seconds)
+	void Hook_UWorld_Tick(UWorld* world, ELevelTick tick_type, float delta_seconds)
 	{
 		static Commands* command = static_cast<Commands*>(API::game_api->GetCommands().get());
 		if (command)

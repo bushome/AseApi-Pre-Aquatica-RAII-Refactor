@@ -67,6 +67,7 @@ namespace ArkApi
 		 */
 		bool IsDispatching() const;
 		void MarkGameThread() { game_thread_.store(GetCurrentThreadId()); }
+		bool IsGameThread() const { return game_thread_.load() == GetCurrentThreadId(); }
 		std::unique_lock<std::recursive_mutex> TryLockDispatch()
 		{
 			return std::unique_lock<std::recursive_mutex>(dispatch_gate_, std::try_to_lock);

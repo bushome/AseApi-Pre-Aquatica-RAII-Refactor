@@ -2,5 +2,5 @@
 
 namespace ArkApi
 {
-	void InitHooks();
+	bool InitHooks();
 } // namespace ArkApi

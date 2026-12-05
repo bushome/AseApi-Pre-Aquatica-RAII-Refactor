@@ -1,0 +1,105 @@
+1 GetFileVersionInfoA
+2 GetFileVersionInfoByHandle
+3 GetFileVersionInfoExA
+4 GetFileVersionInfoExW
+5 GetFileVersionInfoSizeA
+6 GetFileVersionInfoSizeExA
+7 GetFileVersionInfoSizeExW
+8 GetFileVersionInfoSizeW
+9 GetFileVersionInfoW
+10 VerFindFileA
+11 VerFindFileW
+12 VerInstallFileA
+13 VerInstallFileW
+14 VerLanguageNameA
+15 VerLanguageNameW
+16 VerQueryValueA
+17 VerQueryValueW
+??0IApiUtils@ArkApi@@QEAA@AEBV01@@Z
+??0IApiUtils@ArkApi@@QEAA@XZ
+??0ICommands@ArkApi@@QEAA@AEBV01@@Z
+??0ICommands@ArkApi@@QEAA@XZ
+??0IHooks@ArkApi@@QEAA@AEBV01@@Z
+??0IHooks@ArkApi@@QEAA@XZ
+??1IApiUtils@ArkApi@@UEAA@XZ
+??1ICommands@ArkApi@@UEAA@XZ
+??1IHooks@ArkApi@@UEAA@XZ
+??4IApiUtils@ArkApi@@QEAAAEAV01@AEBV01@@Z
+??4ICommands@ArkApi@@QEAAAEAV01@AEBV01@@Z
+??4IHooks@ArkApi@@QEAAAEAV01@AEBV01@@Z
+??_7IApiUtils@ArkApi@@6B@
+??_7ICommands@ArkApi@@6B@
+??_7IHooks@ArkApi@@6B@
+?CancelPendingRequests@Requests@API@@QEAAHXZ
+?CancelTimer@Timer@API@@QEAA_N_K@Z
+?ConvertToAnsiStr@Tools@ArkApi@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AEBV?$basic_string@_WU?$char_traits@_W@std@@V?$allocator@_W@2@@4@@Z
+?ConvertToWideStr@Tools@ArkApi@@YA?AV?$basic_string@_WU?$char_traits@_W@std@@V?$allocator@_W@2@@std@@AEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@4@@Z
+?CreateDeleteRequest@Requests@API@@QEAA_NAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AEBV?$function@$$A6AX_NV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z@4@V?$vector@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@V?$allocator@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@2@@4@@Z
+?CreateGetRequest@Requests@API@@QEAA_NAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AEBV?$function@$$A6AX_NV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z@4@V?$vector@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@V?$allocator@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@2@@4@@Z
+?CreatePostRequest@Requests@API@@QEAA_NAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AEBV?$function@$$A6AX_NV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z@4@00V?$vector@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@V?$allocator@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@2@@4@@Z
+?CreatePostRequest@Requests@API@@QEAA_NAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AEBV?$function@$$A6AX_NV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z@4@0V?$vector@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@V?$allocator@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@2@@4@@Z
+?CreatePostRequest@Requests@API@@QEAA_NAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AEBV?$function@$$A6AX_NV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z@4@AEBV?$vector@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@V?$allocator@V?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@2@@4@2V64@@Z
+?DelayExecuteInternal@Timer@API@@AEAAXAEBV?$function@$$A6AXXZ@std@@H@Z
+?DelayExecuteWithIdInternal@Timer@API@@AEAA_KAEBV?$function@$$A6AXXZ@std@@H@Z
+?FVectorToCoords@IApiUtils@ArkApi@@QEAA?AUMapCoords@2@UFVector@@@Z
+?FindControllerFromCharacter@IApiUtils@ArkApi@@QEBAPEAUAShooterPlayerController@@PEAUAShooterCharacter@@@Z
+?FindNativeBitField@@YA_NPEBDPEAUBitField@@@Z
+?FindNativeOffset@@YA_NPEBDPEA_J@Z
+?FindPlayerFromCharacterName@IApiUtils@ArkApi@@QEBA?AV?$TArray@PEAUAShooterPlayerController@@VFDefaultAllocator@@@@AEBVFString@@W4Type@ESearchCase@@_N@Z
+?FindPlayerFromSteamId@IApiUtils@ArkApi@@QEBAPEAUAShooterPlayerController@@_K@Z
+?FindPlayerFromSteamName@IApiUtils@ArkApi@@QEBAPEAUAShooterPlayerController@@AEBVFString@@@Z
+?FindProperty@UObject@@QEAAPEAUUProperty@@UFName@@@Z
+?Get@Requests@API@@SAAEAV12@XZ
+?Get@Timer@API@@SAAEAV12@XZ
+?GetAddress@@YAPEAXAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z
+?GetAddress@@YAPEAXPEBD@Z
+?GetAddress@@YA_KPEBXAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z
+?GetAddress@@YA_KPEBXPEBD@Z
+?GetAllActorsInRange@IApiUtils@ArkApi@@QEAA?AV?$TArray@PEAUAActor@@VFDefaultAllocator@@@@UFVector@@MW4Type@EServerOctreeGroup@@@Z
+?GetAllActorsInRange@IApiUtils@ArkApi@@QEAA?AV?$TArray@PEAUAActor@@VFDefaultAllocator@@@@UFVector@@MW4Type@EServerOctreeGroup@@V3@@Z
+?GetApiUtils@ArkApi@@YAAEAVIApiUtils@1@XZ
+?GetApiVersion@Tools@ArkApi@@YAMXZ
+?GetAttackerSteamID@IApiUtils@ArkApi@@QEAA_KPEAUAActor@@PEAUAController@@0_N@Z
+?GetBitField@@YA?AUBitField@@PEAXAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z
+?GetBitField@@YA?AUBitField@@PEAXPEBD@Z
+?GetBitField@@YA?AUBitField@@PEBXAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z
+?GetBitField@@YA?AUBitField@@PEBXPEBD@Z
+?GetBlueprint@IApiUtils@ArkApi@@SA?AVFString@@PEAUUObjectBase@@@Z
+?GetCharacterName@IApiUtils@ArkApi@@SA?AVFString@@PEAUAShooterPlayerController@@@Z
+?GetCheatManagerByPC@IApiUtils@ArkApi@@SAPEAUUShooterCheatManager@@PEAUAShooterPlayerController@@@Z
+?GetClassBlueprint@IApiUtils@ArkApi@@SA?AVFString@@PEAUUClass@@@Z
+?GetCommands@ArkApi@@YAAEAVICommands@1@XZ
+?GetCurrentDir@Tools@ArkApi@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@XZ
+?GetDataAddress@@YAPEAXAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z
+?GetDataAddress@@YAPEAXPEBD@Z
+?GetGameData@IApiUtils@ArkApi@@QEAAPEAUUPrimalGameData@@XZ
+?GetGameState@IApiUtils@ArkApi@@QEAAPEAUAShooterGameState@@XZ
+?GetHooks@ArkApi@@YAAEAVIHooks@1@XZ
+?GetIPAddress@IApiUtils@ArkApi@@SA?AVFString@@PEAUAShooterPlayerController@@@Z
+?GetInventoryItemCount@IApiUtils@ArkApi@@SAHPEAUAShooterPlayerController@@AEBVFString@@@Z
+?GetItemBlueprint@IApiUtils@ArkApi@@SA?AVFString@@PEAUUPrimalItem@@@Z
+?GetLogFlushLevel@@YA?AW4level_enum@level@spdlog@@XZ
+?GetLogSinksV2@@YAAEAV?$vector@V?$shared_ptr@Vsink@sinks@spdlog@@@std@@V?$allocator@V?$shared_ptr@Vsink@sinks@spdlog@@@std@@@2@@std@@XZ
+?GetPlayerID@IApiUtils@ArkApi@@SA_KPEAUAController@@@Z
+?GetPlayerID@IApiUtils@ArkApi@@SA_KPEAUAPrimalCharacter@@@Z
+?GetPosition@IApiUtils@ArkApi@@SA?AUFVector@@PEAUAPlayerController@@@Z
+?GetRidingDino@IApiUtils@ArkApi@@SAPEAUAPrimalDinoCharacter@@PEAUAShooterPlayerController@@@Z
+?GetSteamIDForPlayerID@IApiUtils@ArkApi@@QEBA_KH@Z
+?GetSteamIdFromController@IApiUtils@ArkApi@@SA_KPEAUAController@@@Z
+?GetSteamName@IApiUtils@ArkApi@@SA?AVFString@@PEAUAController@@@Z
+?GetTribeID@IApiUtils@ArkApi@@SAHPEAUAShooterCharacter@@@Z
+?GetTribeID@IApiUtils@ArkApi@@SAHPEAUAShooterPlayerController@@@Z
+?IsPlayerDead@IApiUtils@ArkApi@@SA_NPEAUAShooterPlayerController@@@Z
+?IsPluginLoaded@Tools@ArkApi@@YA_NAEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@@Z
+?IsRidingDino@IApiUtils@ArkApi@@SA_NPEAUAShooterPlayerController@@@Z
+?LogDeprecatedUse@API@@YAXPEBDPEAUHINSTANCE__@@@Z
+?RecurringExecuteInternal@Timer@API@@AEAAXAEBV?$function@$$A6AXXZ@std@@HH_N@Z
+?RecurringExecuteWithIdInternal@Timer@API@@AEAA_KAEBV?$function@$$A6AXXZ@std@@HH_N@Z
+?RunHiddenCommand@IApiUtils@ArkApi@@QEAAXPEAUAShooterPlayerController@@PEAVFString@@@Z
+?RunHiddenCommand_Internal@IApiUtils@ArkApi@@EEAAXPEAUAShooterPlayerController@@PEAVFString@@@Z
+?SpawnDino@IApiUtils@ArkApi@@QEBAPEAUAPrimalDinoCharacter@@PEAUAShooterPlayerController@@VFString@@PEAUFVector@@H_N3@Z
+?SpawnDrop@IApiUtils@ArkApi@@QEBA_NPEB_WUFVector@@HM_NM@Z
+?TeleportToPlayer@IApiUtils@ArkApi@@SA?AV?$optional@VFString@@@std@@PEAUAShooterPlayerController@@0_NM@Z
+?TeleportToPos@IApiUtils@ArkApi@@SA_NPEAUAShooterPlayerController@@AEBUFVector@@@Z
+?Utf8Decode@Tools@ArkApi@@YA?AV?$basic_string@_WU?$char_traits@_W@std@@V?$allocator@_W@2@@std@@AEBV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@4@@Z
+?Utf8Encode@Tools@ArkApi@@YA?AV?$basic_string@DU?$char_traits@D@std@@V?$allocator@D@2@@std@@AEBV?$basic_string@_WU?$char_traits@_W@std@@V?$allocator@_W@2@@4@@Z

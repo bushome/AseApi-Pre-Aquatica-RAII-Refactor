@@ -15,6 +15,40 @@
 
 namespace API
 {
+	namespace
+	{
+		class DetourTransaction
+		{
+		public:
+			DetourTransaction() : status_(DetourTransactionBegin()), pending_(status_ == NO_ERROR) {}
+			DetourTransaction(const DetourTransaction&) = delete;
+			DetourTransaction& operator=(const DetourTransaction&) = delete;
+			~DetourTransaction() { Abort(); }
+
+			LONG Status() const { return status_; }
+
+			void Abort()
+			{
+				if (pending_)
+				{
+					DetourTransactionAbort();
+					pending_ = false;
+				}
+			}
+
+			LONG Commit()
+			{
+				const LONG result = DetourTransactionCommit();
+				pending_ = false;
+				return result;
+			}
+
+		private:
+			LONG status_;
+			bool pending_;
+		};
+	}
+
 	Hooks::Hooks()
 	{
 		//No Longer Required.
@@ -41,14 +75,13 @@ namespace API
 
 		if (thunk_page_ == nullptr || thunk_page_used_ + sizeof(Thunk) > page_size)
 		{
-			thunk_page_ = static_cast<BYTE*>(VirtualAlloc(nullptr, page_size, MEM_COMMIT | MEM_RESERVE,
-			                                              PAGE_EXECUTE_READWRITE));
-			thunk_page_used_ = 0;
-
-			if (thunk_page_ == nullptr)
-			{
+			VirtualAllocation page(VirtualAlloc(nullptr, page_size, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
+			if (!page)
 				return nullptr;
-			}
+
+			thunk_pages_.push_back(std::move(page));
+			thunk_page_ = static_cast<BYTE*>(thunk_pages_.back().get());
+			thunk_page_used_ = 0;
 		}
 
 		auto* thunk = reinterpret_cast<Thunk*>(thunk_page_ + thunk_page_used_);
@@ -93,7 +126,12 @@ namespace API
 		// Open the handles before suspending any thread. The current thread is excluded
 		// because Detours already runs the transaction on it.
 		using ThreadHandle = std::unique_ptr<void, decltype(&CloseHandle)>;
-		std::vector<ThreadHandle> threads;
+		struct ServerThread
+		{
+			DWORD id;
+			ThreadHandle handle;
+		};
+		std::vector<ServerThread> threads;
 		// Core hooks are installed at process startup before the engine can call them.
 		// Later registrations have no such guarantee.
 		if (!bootstrap_)
@@ -120,7 +158,7 @@ namespace API
 					return false;
 				}
 				ThreadHandle handle(thread, CloseHandle);
-				threads.push_back(std::move(handle));
+				threads.push_back({item.th32ThreadID, std::move(handle)});
 			}
 			while (Thread32Next(snapshot.get(), &item));
 			if (GetLastError() != ERROR_NO_MORE_FILES)
@@ -130,7 +168,8 @@ namespace API
 		LPVOID pointer = target.address;
 		PDETOUR_TRAMPOLINE trampoline = nullptr;
 
-		LONG error = DetourTransactionBegin();
+		DetourTransaction transaction;
+		LONG error = transaction.Status();
 		if (error != NO_ERROR)
 		{
 			Log::GetLog()->error("Failed to create Detour Transaction for {} ({})", hook->name, error);
@@ -141,19 +180,53 @@ namespace API
 		if (error != NO_ERROR || trampoline == nullptr)
 		{
 			Log::GetLog()->error("Failed to attach hook for {} ({})", hook->name, error);
-			DetourTransactionAbort();
 			return false;
 		}
 
 		for (const auto& thread : threads)
 		{
-			if (WaitForSingleObject(thread.get(), 0) == WAIT_OBJECT_0)
+			if (WaitForSingleObject(thread.handle.get(), 0) == WAIT_OBJECT_0)
 				continue;
-			error = DetourUpdateThread(thread.get());
+			error = DetourUpdateThread(thread.handle.get());
 			if (error != NO_ERROR)
 			{
-				DetourTransactionAbort(); // resume enlisted threads before logging
+				transaction.Abort(); // resume enlisted threads before logging
 				Log::GetLog()->error("Failed to update a server thread for {} ({})", hook->name, error);
+				return false;
+			}
+		}
+
+		// Verify the thread set again with existing threads suspended. Avoid allocating
+		// or logging while those threads may hold application locks.
+		if (!bootstrap_)
+		{
+			const ThreadHandle verification(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0), CloseHandle);
+			THREADENTRY32 item{ sizeof(item) };
+			bool complete = verification.get() != INVALID_HANDLE_VALUE && Thread32First(verification.get(), &item);
+			while (complete)
+			{
+				if (item.th32OwnerProcessID == GetCurrentProcessId() && item.th32ThreadID != GetCurrentThreadId())
+				{
+					const auto enlisted = std::find_if(threads.begin(), threads.end(), [&](const ServerThread& thread)
+					{
+						return thread.id == item.th32ThreadID && WaitForSingleObject(thread.handle.get(), 0) == WAIT_TIMEOUT;
+					});
+					if (enlisted == threads.end())
+					{
+						complete = false;
+						break;
+					}
+				}
+				if (!Thread32Next(verification.get(), &item))
+				{
+					complete = GetLastError() == ERROR_NO_MORE_FILES;
+					break;
+				}
+			}
+			if (!complete)
+			{
+				transaction.Abort();
+				Log::GetLog()->error("Server thread set changed while installing {}, try again", hook->name);
 				return false;
 			}
 		}
@@ -162,15 +235,14 @@ namespace API
 		target.trampoline = trampoline;
 		SetThunkDestination(hook->thunk, target.trampoline);
 
-		LPVOID const previous_original = *hook->original;
-		*hook->original = hook->thunk;
+		LPVOID const previous_original = InterlockedExchangePointer(hook->original, hook->thunk);
 
-		error = DetourTransactionCommit();
+		error = transaction.Commit();
 		if (error != NO_ERROR)
 		{
-			Log::GetLog()->error("Failed to commit Detour Transaction for {} ({})", hook->name, error);
-			*hook->original = previous_original;
+			InterlockedExchangePointer(hook->original, previous_original);
 			target.trampoline = nullptr;
+			Log::GetLog()->error("Failed to commit Detour Transaction for {} ({})", hook->name, error);
 			return false;
 		}
 
@@ -196,6 +268,20 @@ namespace API
 		std::lock_guard<std::mutex> lock(mutex_);
 
 		const HMODULE owner = GetModuleFromAddress(detour);
+		if (!owner || GetModuleFromAddress(original) != owner)
+		{
+			Log::GetLog()->error("The detour and original slot for {} must belong to the same module", func_name);
+			return false;
+		}
+		MEMORY_BASIC_INFORMATION slot{};
+		constexpr DWORD writable = PAGE_READWRITE | PAGE_WRITECOPY | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+		if (reinterpret_cast<uintptr_t>(original) % alignof(LPVOID)
+			|| !VirtualQuery(original, &slot, sizeof(slot)) || slot.State != MEM_COMMIT
+			|| !(slot.Protect & writable) || (slot.Protect & PAGE_GUARD))
+		{
+			Log::GetLog()->error("The original slot for {} must be aligned and writable", func_name);
+			return false;
+		}
 		if (paused_modules_.contains(owner))
 			return false;
 
@@ -252,7 +338,7 @@ namespace API
 		}
 
 		// the new hook runs first; publish it only once its original is set
-		*original = hook->thunk;
+		InterlockedExchangePointer(original, hook->thunk);
 		target.hooks.push_back(hook);
 		hook->diagnostic_slot = CrashDiagnostics::TrackDetour(detour, owner, func_name);
 		Relink(target);
@@ -310,7 +396,8 @@ namespace API
 			return false;
 		}
 
-		// nothing is detached, so no trampoline that a running call may still use is freed
+		// A running detour or a copied original can still call this relay after removal.
+		SetThunkDestination((*iter)->thunk, target->trampoline);
 		CrashDiagnostics::UntrackDetour((*iter)->diagnostic_slot);
 		target->hooks.erase(iter);
 		Relink(*target);
@@ -357,9 +444,16 @@ namespace API
 			{
 				if ((*iter)->owner == module)
 				{
-					Log::GetLog()->warn("Plugin {} did not remove its hook on {}, removing it", GetModuleName(module),
-					                    (*iter)->name);
+					try
+					{
+						Log::GetLog()->warn("Removing remaining hook on {} from {}", (*iter)->name, GetModuleName(module));
+					}
+					catch (...)
+					{
+						// Diagnostics must not prevent hook retirement.
+					}
 
+					SetThunkDestination((*iter)->thunk, target.trampoline);
 					CrashDiagnostics::UntrackDetour((*iter)->diagnostic_slot);
 					iter = target.hooks.erase(iter);
 					changed = true;

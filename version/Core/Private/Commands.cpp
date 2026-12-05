@@ -313,7 +313,7 @@ namespace ArkApi
 	{
 		// The dedicated server calls this from its game-mode tick. Leave unexpected
 		// off-thread packets to the engine instead of invoking plugins with borrowed objects.
-		if (game_thread_.load() != GetCurrentThreadId())
+		if (!IsGameThread())
 			return false;
 
 		return CheckCommands(rcon_packet->Body, rcon_commands_, "rcon command", rcon_client_connection, rcon_packet,
@@ -323,7 +323,7 @@ namespace ArkApi
 	void Commands::CheckOnTickCallbacks(float delta_seconds)
 	{
 		// plugins are freed here, at the start of the frame, when no callback is running
-		if (!IsDispatching())
+		if (IsGameThread() && !IsDispatching())
 		{
 			API::PluginManager::Get().ProcessPendingPlugins();
 		}

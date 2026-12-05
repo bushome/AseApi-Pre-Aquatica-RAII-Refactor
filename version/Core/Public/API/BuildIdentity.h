@@ -1,0 +1,12 @@
+#pragma once
+
+// Verified against ShooterGameServer.pdb, GUID FA575DE9-C456-42EC-B8E2-CFADB91AC9C9, age 1.
+#define ASEAPI_PRE_AQUATICA_STEAM_BUILD_ID 13834083
+#define ASEAPI_PLUGIN_ABI_GENERATION 2
+
+#if defined(ASEAPI_EXPECTED_STEAM_BUILD_ID) && ASEAPI_EXPECTED_STEAM_BUILD_ID != ASEAPI_PRE_AQUATICA_STEAM_BUILD_ID
+#error This AseApi SDK targets a different Pre-Aquatica Steam build
+#endif
+#if defined(ASEAPI_EXPECTED_PLUGIN_ABI_GENERATION) && ASEAPI_EXPECTED_PLUGIN_ABI_GENERATION != ASEAPI_PLUGIN_ABI_GENERATION
+#error This AseApi SDK uses a different plugin ABI generation
+#endif

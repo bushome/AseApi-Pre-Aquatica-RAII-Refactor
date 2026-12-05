@@ -23,6 +23,9 @@ namespace API
 		{
 		}
 
+		ScopedDiaType(const ScopedDiaType&) = delete;
+		ScopedDiaType& operator=(const ScopedDiaType&) = delete;
+
 		~ScopedDiaType()
 		{
 			if (_sym != nullptr)
@@ -33,7 +36,6 @@ namespace API
 		T** operator&() { return ref(); }
 		T* operator->() { return _sym; }
 		operator T*() { return _sym; }
-		void Attach(T* sym) { _sym = sym; }
 
 	private:
 		T* _sym;
@@ -44,6 +46,13 @@ namespace API
 
 	namespace
 	{
+		std::string FormatIdentity(const GUID& guid, DWORD age)
+		{
+			wchar_t text[39]{};
+			StringFromGUID2(guid, text, static_cast<int>(std::size(text)));
+			return Tools::Utf8Encode(text) + ", age " + std::to_string(age);
+		}
+
 		// bump whenever the dump logic or the file layout changes
 		constexpr uint32_t cache_version = 1;
 		constexpr char cache_magic[8] = {'A', 'P', 'I', 'P', 'D', 'B', 'C', '1'};
@@ -193,7 +202,7 @@ namespace API
 	}
 
 	void PdbReader::Read(const std::wstring& path, NameTable<intptr_t>* offsets_dump,
-	                     NameTable<BitField>* bitfields_dump, bool use_cache)
+	                     NameTable<BitField>* bitfields_dump, bool use_cache, const ExecutablePdbIdentity* expected)
 	{
 		offsets_dump_ = offsets_dump;
 		bitfields_dump_ = bitfields_dump;
@@ -202,13 +211,13 @@ namespace API
 		if (!f.good())
 			throw std::runtime_error("Failed to open pdb file");
 
-		IDiaDataSource* data_source;
-		IDiaSession* dia_session;
-		IDiaSymbol* symbol;
+		CComPtr<IDiaDataSource> data_source;
+		CComPtr<IDiaSession> dia_session;
+		CComPtr<IDiaSymbol> symbol;
 
 		try
 		{
-			LoadDataFromPdb(path, &data_source, &dia_session, &symbol);
+			LoadDataFromPdb(path, data_source.ref(), dia_session.ref(), symbol.ref(), expected);
 		}
 		catch (const std::runtime_error&)
 		{
@@ -219,8 +228,6 @@ namespace API
 		std::string identity;
 		if (use_cache && GetPdbIdentity(symbol, path, &identity) && LoadCache(path, identity))
 		{
-			Cleanup(symbol, dia_session, data_source);
-
 			Log::GetLog()->info("Successfully read information from the PDB cache\n");
 			return;
 		}
@@ -229,14 +236,11 @@ namespace API
 		DumpStructs(symbol);
 
 		Log::GetLog()->info("Dumping functions..");
-		session_ = dia_session;
 		DumpFunctions(symbol);
-		DumpOverloads();
+		DumpOverloads(dia_session);
 
 		Log::GetLog()->info("Dumping globals..");
 		DumpGlobalVariables(symbol);
-
-		Cleanup(symbol, dia_session, data_source);
 
 		if (!identity.empty())
 			SaveCache(path, identity);
@@ -349,12 +353,14 @@ namespace API
 	}
 
 	void PdbReader::LoadDataFromPdb(const std::wstring& path, IDiaDataSource** dia_source, IDiaSession** session,
-	                                IDiaSymbol** symbol)
+	                                IDiaSymbol** symbol, const ExecutablePdbIdentity* expected)
 	{
 		const std::string current_dir = Tools::GetCurrentDir();
 
 		const std::string lib_path = current_dir + "\\msdia140.dll";
-		const HMODULE h_module = LoadLibraryA(lib_path.c_str());
+		// Startup runs during the version proxy attach. Keep one DIA reference for the process
+		// and avoid unloading its DLL under the loader lock. Interfaces are scoped to the read.
+		static const HMODULE h_module = LoadLibraryA(lib_path.c_str());
 		if (h_module == nullptr)
 		{
 			throw std::runtime_error("Failed to load msdia140.dll. Error code - " + std::to_string(GetLastError()));
@@ -367,8 +373,8 @@ namespace API
 			throw std::runtime_error("Can't find DllGetClassObject. Error code - " + std::to_string(GetLastError()));
 		}
 
-		IClassFactory* class_factory;
-		HRESULT hr = dll_get_class_object(__uuidof(DiaSource), IID_IClassFactory, &class_factory);
+		CComPtr<IClassFactory> class_factory;
+		HRESULT hr = dll_get_class_object(__uuidof(DiaSource), IID_IClassFactory, class_factory.ref());
 		if (FAILED(hr))
 		{
 			throw std::runtime_error("DllGetClassObject has failed. Error code - " + std::to_string(GetLastError()));
@@ -377,23 +383,18 @@ namespace API
 		hr = class_factory->CreateInstance(nullptr, __uuidof(IDiaDataSource), reinterpret_cast<void**>(dia_source));
 		if (FAILED(hr))
 		{
-			class_factory->Release();
 			throw std::runtime_error("CreateInstance has failed. Error code - " + std::to_string(GetLastError()));
 		}
 
 		hr = (*dia_source)->loadDataFromPdb(path.c_str());
 		if (FAILED(hr))
-		{
-			class_factory->Release();
-			throw std::runtime_error("loadDataFromPdb has failed. HRESULT - " + std::to_string(hr));
-		}
+			throw std::runtime_error("Could not read PDB (DIA HRESULT " + std::to_string(hr) + ")");
 
 		// Open a session for querying symbols
 
 		hr = (*dia_source)->openSession(session);
 		if (FAILED(hr))
 		{
-			class_factory->Release();
 			throw std::runtime_error("openSession has failed. HRESULT - " + std::to_string(hr));
 		}
 
@@ -402,11 +403,19 @@ namespace API
 		hr = (*session)->get_globalScope(symbol);
 		if (hr != S_OK)
 		{
-			class_factory->Release();
 			throw std::runtime_error("get_globalScope has failed. HRESULT - " + std::to_string(hr));
 		}
 
-		class_factory->Release();
+		if (expected)
+		{
+			GUID guid{};
+			DWORD age = 0;
+			if ((*symbol)->get_guid(&guid) != S_OK || (*symbol)->get_age(&age) != S_OK)
+				throw std::runtime_error("Server PDB has no GUID/age identity");
+			if (!IsEqualGUID(guid, expected->guid) || age != expected->age)
+				throw std::runtime_error("Server PDB identity mismatch: executable "
+					+ FormatIdentity(expected->guid, expected->age) + " and PDB " + FormatIdentity(guid, age));
+		}
 	}
 
 	void PdbReader::DumpStructs(IDiaSymbol* g_symbol)
@@ -490,7 +499,7 @@ namespace API
 		}
 	}
 
-	void PdbReader::DumpOverloads()
+	void PdbReader::DumpOverloads(IDiaSession* session)
 	{
 		// the plain name keeps the last overload, each overload also gets "Name(Args)" with its own address
 		size_t added = 0;
@@ -503,7 +512,7 @@ namespace API
 			for (const DWORD id : ids)
 			{
 				CComPtr<IDiaSymbol> sym;
-				if (session_->symbolById(id, &sym) != S_OK || sym == nullptr)
+				if (session->symbolById(id, &sym) != S_OK || sym == nullptr)
 					continue;
 
 				DWORD offset;
@@ -835,15 +844,4 @@ namespace API
 		return id;
 	}
 
-	void PdbReader::Cleanup(IDiaSymbol* symbol, IDiaSession* session, IDiaDataSource* source)
-	{
-		if (symbol != nullptr)
-			symbol->Release();
-		if (session != nullptr)
-			session->Release();
-		if (source != nullptr)
-			source->Release();
-
-		CoUninitialize();
-	}
 } // namespace API
